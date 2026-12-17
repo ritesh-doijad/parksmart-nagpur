@@ -7,9 +7,13 @@ import { z } from 'zod';
 import { NAGPUR_BOUNDS } from './distance';
 import { PUBLIC_SIGNUP_ROLES, ALL_ROLES } from './permissions';
 import { fromKolkataLocalInput } from './format';
+import { sanitizePlainText, containsUnsafeMarkup } from './sanitize';
 
 export const AREAS = Object.freeze(['Sitabuldi', 'Dharampeth', 'Sadar']);
 export const VEHICLES = Object.freeze(['2w', '4w']);
+export function normalizeVehicle(value, fallback = '2w') {
+  return VEHICLES.includes(value) ? value : fallback;
+}
 export const LANGUAGES = Object.freeze(['en', 'hi', 'mr']);
 export const AVAILABILITY = Object.freeze(['available', 'limited', 'full', 'unknown']);
 export const PARTNER_STATUSES = Object.freeze(['available', 'limited', 'full']);
@@ -24,6 +28,16 @@ export const COMPLAINT_CATEGORIES = Object.freeze([
 ]);
 export const RELATIONSHIPS = Object.freeze(['owner', 'manager', 'employee', 'association']);
 export const VERIFICATION_STATUSES = Object.freeze(['pending', 'under_review', 'approved', 'rejected']);
+export const CAUSE_REASONS = Object.freeze([
+  'shopping_sale',
+  'festival_event',
+  'wedding_event',
+  'office_rush',
+  'road_closure',
+  'traffic_diversion',
+  'market_crowd',
+  'other',
+]);
 
 export const MAX_PHOTOS = 3;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -43,6 +57,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /* ------------------------------------------------------------------ */
 
 const requiredString = (requiredKey) => z.string({ error: requiredKey }).trim().min(1, requiredKey);
+const safeText = (schema) => schema.transform(sanitizePlainText).refine((v) => !containsUnsafeMarkup(v), 'validation.unsafeInput');
 
 /**
  * Object-level refinements normally run only after every field is valid. These
@@ -83,8 +98,9 @@ export const optionalPhoneField = z
 const optionalText = (max, key) =>
   z
     .string()
-    .trim()
-    .max(max, key)
+    .transform(sanitizePlainText)
+    .refine((v) => v.length <= max, key)
+    .refine((v) => !containsUnsafeMarkup(v), 'validation.unsafeInput')
     .optional()
     .transform((v) => v || '');
 
@@ -278,7 +294,7 @@ export const makeEditSubmissionSchema = ({ needsInfo }) =>
   submissionBase
     .extend({
       response: needsInfo
-        ? requiredString('validation.responseRequired').min(5, 'validation.responseMin').max(1000, 'validation.responseMax')
+        ? safeText(requiredString('validation.responseRequired').min(5, 'validation.responseMin').max(1000, 'validation.responseMax'))
         : optionalText(1000, 'validation.responseMax'),
     })
     .refine(capacityAtLeastOne, { path: ['capacity2w'], message: 'validation.capacityAtLeastOne', when: capacitiesTyped });
@@ -292,10 +308,45 @@ export const partnerConfirmSchema = z.object({
   status: enumField(PARTNER_STATUSES, 'validation.availabilityRequired'),
 });
 
+export const causeReportSchema = z.object({
+  reason: enumField(CAUSE_REASONS, 'validation.causeRequired'),
+  description: optionalText(300, 'validation.noteMax'),
+});
+
+export const parkingRequestSchema = z.object({
+  area: areaField,
+  locationNote: optionalText(200, 'validation.notesMax'),
+  vehicle: vehicleField,
+  durationMinutes: numberField({
+    requiredKey: 'validation.durationRequired',
+    numberKey: 'validation.durationInvalid',
+    rangeKey: 'validation.durationRange',
+    min: 15,
+    max: 480,
+  }),
+  preferredArrival: requiredString('validation.arrivalRequired'),
+  budgetInr: z.preprocess((v) => {
+    if (v === '' || v === null || v === undefined) return null;
+    const n = Number(String(v).trim());
+    return Number.isNaN(n) ? v : n;
+  }, z.number({ error: 'validation.budgetInvalid' }).int('validation.budgetInvalid').min(0, 'validation.budgetRange').max(5000, 'validation.budgetRange').nullable()),
+  instructions: optionalText(400, 'validation.notesMax'),
+});
+
+export const parkingOfferSchema = z.object({
+  zoneId: uuidField('validation.laneRequired'),
+  estimatedPriceInr: z.preprocess((v) => {
+    if (v === '' || v === null || v === undefined) return null;
+    const n = Number(String(v).trim());
+    return Number.isNaN(n) ? v : n;
+  }, z.number({ error: 'validation.budgetInvalid' }).int('validation.budgetInvalid').min(0, 'validation.budgetRange').max(5000, 'validation.budgetRange').nullable()),
+  message: optionalText(300, 'validation.noteMax'),
+});
+
 export const closureSchema = z
   .object({
     closedUntil: requiredString('validation.closureUntilRequired'),
-    reason: requiredString('validation.closureReasonRequired').min(5, 'validation.reasonMin').max(200, 'validation.reasonMax'),
+    reason: safeText(requiredString('validation.closureReasonRequired').min(5, 'validation.reasonMin').max(200, 'validation.reasonMax')),
   })
   .superRefine((v, ctx) => {
     const until = fromKolkataLocalInput(v.closedUntil);
@@ -317,14 +368,16 @@ export const complaintSchema = z.object({
     .transform((v) => v || '')
     .refine((v) => v === '' || UUID_RE.test(v), 'validation.laneInvalid'),
   category: enumField(COMPLAINT_CATEGORIES, 'validation.categoryRequired'),
-  description: requiredString('validation.descriptionRequired')
-    .min(10, 'validation.descriptionMin')
-    .max(1000, 'validation.descriptionMax'),
+  description: safeText(
+    requiredString('validation.descriptionRequired')
+      .min(10, 'validation.descriptionMin')
+      .max(1000, 'validation.descriptionMax'),
+  ),
 });
 
 export const partnerClaimSchema = z.object({
   zoneId: uuidField('validation.laneRequired'),
-  shopName: requiredString('validation.shopNameRequired').min(2, 'validation.shopNameMin').max(120, 'validation.shopNameMax'),
+  shopName: safeText(requiredString('validation.shopNameRequired').min(2, 'validation.shopNameMin').max(120, 'validation.shopNameMax')),
   contactPhone: phoneField,
   relationship: enumField(RELATIONSHIPS, 'validation.relationshipRequired'),
   message: optionalText(500, 'validation.messageMax'),

@@ -77,6 +77,21 @@ export function DriverDashboardPage() {
             <StatCard label={t('driver.stats.qr')} value={stats.viaQr} icon={ScanLine} />
           </div>
 
+          <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="font-semibold text-brand-deep">{t('requests.dashboardTitle')}</p>
+              <p className="text-xs text-ink-muted">{t('requests.dashboardSubtitle')}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Link to="/request-parking" className="inline-flex min-h-[40px] items-center rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-deep">
+                {t('nav.requestParking')}
+              </Link>
+              <Link to="/requests" className="inline-flex min-h-[40px] items-center rounded-xl border border-surface-line bg-white px-4 text-sm font-semibold text-ink hover:border-brand-teal">
+                {t('nav.myRequests')}
+              </Link>
+            </div>
+          </Card>
+
           <section>
             <h2 className="mb-2 flex items-center gap-2 font-bold text-brand-deep">
               <Heart className="h-5 w-5 text-danger" aria-hidden="true" />

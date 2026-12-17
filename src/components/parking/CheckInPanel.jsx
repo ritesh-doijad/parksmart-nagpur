@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LogIn, LogOut, ParkingCircle, TimerReset } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +8,7 @@ import { Button, Card, Segmented } from '../common/ui';
 import { checkIn, checkOut, fetchOpenSession } from '../../services/parkingService';
 import { errorMessageKey, logError } from '../../utils/errorHandler';
 import { durationMinutes, formatDuration } from '../../utils/format';
+import { normalizeVehicle } from '../../utils/validation';
 import { useNow } from '../../hooks/useAsync';
 import { Bike, Car } from 'lucide-react';
 
@@ -25,8 +26,26 @@ export default function CheckInPanel({ zone, item, vehicle: initialVehicle = '2w
   const [open, setOpen] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const [vehicle, setVehicle] = useState(profile?.preferred_vehicle || initialVehicle);
+  const manualVehicleRef = useRef(false);
+  const prevUserIdRef = useRef(user?.id ?? null);
+  const [vehicle, setVehicle] = useState(() => normalizeVehicle(profile?.preferred_vehicle, normalizeVehicle(initialVehicle, '2w')));
   const signedIn = Boolean(user && role);
+
+  useEffect(() => {
+    const currentUserId = user?.id ?? null;
+    if (currentUserId !== prevUserIdRef.current) {
+      prevUserIdRef.current = currentUserId;
+      manualVehicleRef.current = false;
+    }
+    if (manualVehicleRef.current) return;
+    const fallback = normalizeVehicle(initialVehicle, '2w');
+    setVehicle(normalizeVehicle(profile?.preferred_vehicle, fallback));
+  }, [user?.id, profile?.preferred_vehicle, initialVehicle]);
+
+  const onVehicleChange = (next) => {
+    manualVehicleRef.current = true;
+    setVehicle(normalizeVehicle(next, '2w'));
+  };
 
   const load = useCallback(async () => {
     if (!signedIn) return;
@@ -99,7 +118,7 @@ export default function CheckInPanel({ zone, item, vehicle: initialVehicle = '2w
           <Segmented
             label={t('vehicle.label')}
             value={vehicle}
-            onChange={setVehicle}
+            onChange={onVehicleChange}
             className="w-full"
             options={[
               { value: '2w', label: t('vehicle.2wShort'), icon: Bike },

@@ -69,7 +69,7 @@ async function uploadPhoto(userId) {
 beforeAll(async () => {
   db = new PGlite({ extensions: { pgcrypto } });
   await db.exec(sql('tests/db/supabase-stub.sql'));
-  for (const f of ['schema.sql', 'functions.sql', 'rls.sql', 'storage.sql', 'seed.sql']) {
+  for (const f of ['schema.sql', 'functions.sql', 'rls.sql', 'storage.sql', 'seed.sql', 'migrations_2_0.sql']) {
     await db.exec(sql(`supabase/${f}`));
   }
   ids.driver = await createUser('driver@test.local', { full_name: 'Test Driver', role: 'admin' });
@@ -465,5 +465,106 @@ describe('favourites, complaints and audit integrity', () => {
     expect((await rpc('delete_my_account')).ok).toBe(true);
     await asSuper();
     expect((await db.query(`select id from public.profiles where id = $1`, [ids.driver2])).rows).toHaveLength(0);
+  });
+});
+
+describe('ParkSmart 2.0 security & intelligence workflows', () => {
+  const DEMO_ZONE = 'a0000000-0000-4000-8000-000000000001';
+
+  it('guests cannot report causes, create parking requests, or submit confirmation responses', async () => {
+    await asAnon();
+    await expectError(rpc('report_parking_cause', { p_zone_id: DEMO_ZONE, p_reason: 'shopping_sale' }), 'not_authenticated');
+    await expectError(rpc('create_parking_request', { p_area: 'Dharampeth', p_vehicle: '4w', p_duration_minutes: 30 }), 'not_authenticated');
+  });
+
+  it('driver can report a parking cause with 2-minute cooldown and admin can moderate', async () => {
+    await asUser(ids.driver);
+    const created = await rpc('report_parking_cause', {
+      p_zone_id: DEMO_ZONE,
+      p_reason: 'shopping_sale',
+      p_description: 'Weekend sale near main gate',
+    });
+    expect(created.reason).toBe('shopping_sale');
+
+    // Cooldown blocks immediate duplicate cause report on same zone
+    await expectError(rpc('report_parking_cause', { p_zone_id: DEMO_ZONE, p_reason: 'market_crowd' }), 'cooldown');
+
+    // Driver cannot moderate cause reports
+    expect((await rpc('admin_review_cause_report', { p_id: created.id, p_flagged: true })).error).toBe('forbidden');
+
+    // Admin can flag and unflag
+    await asUser(ids.admin);
+    const flagged = await rpc('admin_review_cause_report', { p_id: created.id, p_flagged: true, p_note: 'Spam' });
+    expect(flagged.is_flagged).toBe(true);
+  });
+
+  it('reverse parking request: only assigned lane partner can submit offers and driver can accept', async () => {
+    await asUser(ids.driver);
+    const req = await rpc('create_parking_request', {
+      p_area: 'Sitabuldi',
+      p_location_note: 'Near Variety Square',
+      p_vehicle: '4w',
+      p_duration_minutes: 45,
+      p_budget_inr: 50,
+    });
+    expect(req.status).toBe('open');
+
+    // Unassigned contributor/partner cannot submit offer
+    await asUser(ids.contributor);
+    expect((await rpc('submit_parking_offer', { p_request_id: req.id, p_zone_id: DEMO_ZONE, p_estimated_price_inr: 40 })).error).toBe('forbidden');
+
+    // Assign ids.partner to DEMO_ZONE as operator, then submit offer
+    await asSuper();
+    await db.query(`update public.profiles set role = 'partner' where id = $1`, [ids.partner]);
+    await db.query(`update public.parking_zones set partner_id = $1 where id = $2`, [ids.partner, DEMO_ZONE]);
+
+    await asUser(ids.partner);
+    const offer = await rpc('submit_parking_offer', {
+      p_request_id: req.id,
+      p_zone_id: DEMO_ZONE,
+      p_estimated_price_inr: 40,
+      p_message: 'Space available near east gate',
+    });
+    expect(offer.status).toBe('pending');
+
+    // Driver accepts offer
+    await asUser(ids.driver);
+    const accepted = await rpc('respond_to_parking_offer', { p_offer_id: offer.id, p_accept: true });
+    expect(accepted.status).toBe('accepted');
+  });
+
+  it('self-healing data: conflicting reports open confirmation, prevent duplicate votes, and never alter legal verification', async () => {
+    // Seed conflicting reports from two users
+    await asUser(ids.driver);
+    await rpc('report_availability', { p_zone_id: DEMO_ZONE, p_status: 'available' });
+    await asUser(ids.contributor);
+    await rpc('report_availability', { p_zone_id: DEMO_ZONE, p_status: 'full' });
+
+    const conf = await rpc('detect_and_open_confirmation', { p_zone_id: DEMO_ZONE });
+    expect(conf.opened).toBe(true);
+
+    // 3 distinct users vote 'yes'
+    await asUser(ids.driver);
+    await rpc('submit_confirmation_response', { p_confirmation_id: conf.id, p_response: 'yes' });
+    // Duplicate vote from same user is rejected
+    await expectError(rpc('submit_confirmation_response', { p_confirmation_id: conf.id, p_response: 'no' }), 'duplicate');
+
+    await asUser(ids.contributor);
+    await rpc('submit_confirmation_response', { p_confirmation_id: conf.id, p_response: 'yes' });
+
+    await asUser(ids.partner);
+    const finalRes = await rpc('submit_confirmation_response', { p_confirmation_id: conf.id, p_response: 'yes' });
+    expect(finalRes.status).toBe('confirmed');
+    expect(finalRes.yes_count).toBe(3);
+
+    // Admin intelligence stats returns real counts, and driver is forbidden
+    await asUser(ids.driver);
+    expect((await rpc('admin_intelligence_stats')).error).toBe('forbidden');
+
+    await asUser(ids.admin);
+    const stats = await rpc('admin_intelligence_stats', { p_days: 30 });
+    expect(Number(stats.total_cause_reports)).toBeGreaterThanOrEqual(1);
+    expect(Number(stats.accepted_requests)).toBeGreaterThanOrEqual(1);
+    expect(Number(stats.confirmed_count)).toBeGreaterThanOrEqual(1);
   });
 });

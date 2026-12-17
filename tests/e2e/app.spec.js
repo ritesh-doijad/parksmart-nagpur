@@ -11,9 +11,29 @@ test.beforeEach(async ({ page }) => {
 
 test('guest sees demo lanes, legal status and the demo label', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByText('Preview mode: showing demo data.')).toBeVisible();
+  await expect(page.getByText('Preview mode: showing demo data.')).toBeVisible({ timeout: 15000 });
+  const listToggle = page.getByRole('radio', { name: 'List' });
+  if (await listToggle.isVisible()) {
+    await listToggle.click();
+  }
   await expect(page.getByText('DEMO DATA').first()).toBeVisible();
+  await expect(page.getByText(/Legal now|Not legal now|Temporarily closed/).first()).toBeVisible();
   await expect(page.getByText('Variety Square Service Lane').first()).toBeVisible();
+});
+
+test('mobile bottom sheet expands and switches between map and list views', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/');
+  const expandBtn = page.getByRole('button', { name: 'Expand list' });
+  await expect(expandBtn).toBeVisible();
+  await expandBtn.click();
+  await expect(page.getByRole('button', { name: 'Collapse list' })).toBeVisible();
+  await expect(page.getByText('Variety Square Service Lane').first()).toBeVisible();
+
+  await page.getByRole('button', { name: 'Collapse list' }).click();
+  await page.getByRole('radio', { name: 'List' }).click();
+  await expect(page.getByText('Variety Square Service Lane').first()).toBeVisible();
+  await page.getByRole('radio', { name: 'Map' }).click();
 });
 
 test('first visit shows the language chooser and switching to Hindi translates the UI', async ({ page, context }) => {

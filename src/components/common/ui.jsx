@@ -66,9 +66,9 @@ const BADGE_TONES = {
 
 export function Badge({ tone = 'neutral', className, children, icon: Icon }) {
   return (
-    <span className={cn('inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-semibold', BADGE_TONES[tone], className)}>
-      {Icon ? <Icon className="h-3.5 w-3.5" aria-hidden="true" /> : null}
-      {children}
+    <span className={cn('inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold leading-snug', BADGE_TONES[tone], className)}>
+      {Icon ? <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : null}
+      <span className="min-w-0 break-words">{children}</span>
     </span>
   );
 }

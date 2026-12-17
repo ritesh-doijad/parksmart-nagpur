@@ -1,6 +1,10 @@
 import { useEffect } from 'react';
-import { MapContainer, TileLayer, Marker, Tooltip, useMap, ZoomControl } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Tooltip, useMap } from 'react-leaflet';
 import { useTranslation } from 'react-i18next';
+import MapControls from './MapControls';
+import { Z_INDEX } from '../../constants/zIndex';
+import { cn } from '../../utils/format';
+
 import { DEFAULT_CENTER, DEFAULT_ZOOM, MAX_BOUNDS, TILE_ATTRIBUTION, TILE_URL, markerIcon, userLocationIcon } from './mapConfig';
 
 function FlyTo({ target }) {
@@ -24,7 +28,7 @@ function InvalidateOnResize() {
 /**
  * items: ranked results from rankZones() (zone, availability, usable...)
  */
-export default function ParkingMap({ items, selectedId, onSelect, userLocation, flyTarget, className }) {
+export default function ParkingMap({ items, selectedId, onSelect, userLocation, flyTarget, className, realtime = 'connecting', onLocate, locating = false, onOpenFilters, filterCount = 0 }) {
   const { t } = useTranslation();
   return (
     <MapContainer
@@ -34,11 +38,12 @@ export default function ParkingMap({ items, selectedId, onSelect, userLocation, 
       maxBounds={MAX_BOUNDS}
       maxBoundsViscosity={0.8}
       zoomControl={false}
-      className={className}
+      style={{ zIndex: Z_INDEX.MAP }}
+      className={cn('isolate', className)}
       aria-label={t('map.ariaLabel')}
     >
       <TileLayer url={TILE_URL} attribution={TILE_ATTRIBUTION} maxZoom={19} />
-      <ZoomControl position="bottomright" />
+      <MapControls realtime={realtime} onLocate={onLocate} locating={locating} onOpenFilters={onOpenFilters} filterCount={filterCount} />
       <InvalidateOnResize />
       <FlyTo target={flyTarget} />
       {items.map((item) => (

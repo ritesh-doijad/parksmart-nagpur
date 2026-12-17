@@ -61,6 +61,14 @@ export default {
       minWidth: {
         touch: '44px',
       },
+      zIndex: {
+        map: '0',
+        sidebar: '30',
+        overlay: '40',
+        navbar: '50',
+        modal: '60',
+        skip: '70',
+      },
     },
   },
   plugins: [],

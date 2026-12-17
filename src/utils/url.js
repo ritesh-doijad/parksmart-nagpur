@@ -4,8 +4,14 @@ import { isWithinNagpur } from './distance';
 export function safeInternalPath(value, fallback = '/') {
   if (typeof value !== 'string') return fallback;
   if (!value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) return fallback;
-  // Reject control characters (CR/LF/NUL etc.) that could smuggle a different target.
-  if ([...value].some((ch) => ch.charCodeAt(0) < 0x20)) return fallback;
+  // Reject control characters (CR/LF/NUL/DEL) and bidi-override characters that could smuggle a different target.
+  if ([...value].some((ch) => {
+    const code = ch.charCodeAt(0);
+    return code < 0x20 || code === 0x7f || (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069);
+  })) {
+    return fallback;
+  }
+  if (/^(javascript|vbscript|data):/i.test(value.replace(/^\/+/, ''))) return fallback;
   try {
     const url = new URL(value, 'https://parksmart.invalid');
     if (url.origin !== 'https://parksmart.invalid') return fallback;
@@ -29,7 +35,16 @@ export const QR_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 export function publicSiteUrl() {
   const configured = import.meta.env?.VITE_PUBLIC_SITE_URL;
-  if (configured && /^https?:\/\/[^\s]+$/.test(configured)) return configured.replace(/\/+$/, '');
+  if (configured && /^https?:\/\/[^\s]+$/.test(configured)) {
+    try {
+      const url = new URL(configured);
+      if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) {
+        return url.origin;
+      }
+    } catch {
+      /* ignore invalid URL */
+    }
+  }
   return typeof window !== 'undefined' ? window.location.origin : '';
 }
 

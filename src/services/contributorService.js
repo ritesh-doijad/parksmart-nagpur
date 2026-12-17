@@ -87,15 +87,16 @@ export async function updateSubmission(userId, id, values, previousPaths = []) {
   const keep = values.photos.filter((p) => p.kind === 'existing').map((p) => p.path);
   const files = values.photos.filter((p) => p.kind === 'new').map((p) => p.file);
   const added = await uploadPhotos(userId, files);
+  const nextPaths = [...keep, ...added];
   try {
     const res = await callRpc('update_submission', {
       p_id: id,
-      ...toArgs(values, [...keep, ...added]),
+      ...toArgs(values, nextPaths),
       p_response: values.response || null,
     });
     const removed = previousPaths.filter((p) => !keep.includes(p));
     if (removed.length) await removePhotos(removed).catch(() => {});
-    return res;
+    return { ...res, photo_paths: nextPaths };
   } catch (err) {
     await removePhotos(added).catch(() => {});
     throw err;
