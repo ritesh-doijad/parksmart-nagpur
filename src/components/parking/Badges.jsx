@@ -18,7 +18,7 @@ export function AvailabilityBadge({ availability, className }) {
   const c = AVAILABILITY_COLORS[status];
   return (
     <Badge tone={c.tone} className={className}>
-      <span className={cn('h-2 w-2 rounded-full', c.dot)} aria-hidden="true" />
+      <span className={cn('mr-1.5 inline-block h-2 w-2 shrink-0 rounded-full align-middle', c.dot)} aria-hidden="true" />
       {status === 'unknown' ? t('avail.notConfirmed') : t(`avail.${status}`)}
     </Badge>
   );

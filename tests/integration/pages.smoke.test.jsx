@@ -48,6 +48,15 @@ const SUBMISSION = {
   profiles: { full_name: 'Demo Contributor' },
 };
 
+vi.mock('../../src/services/intelligenceService', () => ({
+  fetchOpenParkingRequests: vi.fn(async () => []),
+  submitParkingOffer: vi.fn(async () => ({})),
+  fetchZoneCauses: vi.fn(async () => []),
+  summarizeZoneCauses: vi.fn(() => ({ topReason: null, totalReports: 0, agreementPct: 0, confidence: 'none', lastReportedAt: null, breakdown: [] })),
+  fetchZoneConfirmations: vi.fn(async () => []),
+  fetchMyConfirmationResponse: vi.fn(async () => null),
+}));
+
 vi.mock('../../src/services/adminService', () => ({
   fetchDashboardStats: vi.fn(async () => ({
     verified_lanes: 9,

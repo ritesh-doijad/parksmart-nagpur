@@ -16,6 +16,8 @@ import {
   QrCode,
   Flame,
   ScrollText,
+  Send,
+  BarChart3,
 } from 'lucide-react';
 
 /** Deliberate mobile bottom navigation per role (max 4 items). */
@@ -63,7 +65,7 @@ export function headerNavFor(role) {
   const base = [{ to: '/', label: 'nav.map', end: true }];
   switch (role) {
     case 'driver':
-      return [...base, { to: '/dashboard', label: 'nav.dashboard' }, { to: '/scan', label: 'nav.scan' }, { to: '/history', label: 'nav.history' }];
+      return [...base, { to: '/dashboard', label: 'nav.dashboard' }, { to: '/request-parking', label: 'nav.requestParking' }, { to: '/requests', label: 'nav.myRequests' }, { to: '/scan', label: 'nav.scan' }, { to: '/history', label: 'nav.history' }];
     case 'contributor':
       return [...base, { to: '/contributor', label: 'nav.submissions', end: true }, { to: '/contributor/new', label: 'nav.suggest' }, { to: '/history', label: 'nav.history' }];
     case 'partner':
@@ -77,6 +79,7 @@ export function headerNavFor(role) {
 
 export const ADMIN_NAV = [
   { to: '/admin', label: 'nav.adminOverview', icon: LayoutDashboard, end: true },
+  { to: '/admin/intelligence', label: 'nav.intelligence', icon: BarChart3 },
   { to: '/admin/verification', label: 'nav.queue', icon: ListChecks },
   { to: '/admin/lanes', label: 'nav.lanes', icon: MapPinned },
   { to: '/admin/complaints', label: 'nav.complaints', icon: MessageSquareWarning },

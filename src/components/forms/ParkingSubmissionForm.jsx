@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle } from 'lucide-react';
 import { useZodForm } from '../../hooks/useZodForm';
@@ -60,17 +60,42 @@ function toDefaults(submission) {
  * Suggest a lane (create) or edit / respond to an information request (edit).
  * Mobile-first single column; every field validates inline.
  */
-export default function ParkingSubmissionForm({ userId, submission = null, onSaved }) {
+export default function ParkingSubmissionForm({ userId, submission = null, onSaved, updateFn = updateSubmission, createFn = createSubmission }) {
   const { t } = useTranslation();
   const editing = Boolean(submission);
   const needsInfo = submission?.status === 'needs_info';
   const schema = useMemo(() => (editing ? makeEditSubmissionSchema({ needsInfo }) : submissionSchema), [editing, needsInfo]);
   const form = useZodForm(schema, { defaultValues: toDefaults(submission), fieldMap: FIELD_MAP });
+  const basePhotoPathsRef = useRef(submission?.photo_paths || []);
+  const prevSubmissionIdRef = useRef(submission?.id || null);
+
+  useEffect(() => {
+    basePhotoPathsRef.current = submission?.photo_paths || [];
+  }, [submission?.id, submission?.photo_paths]);
+
+  useEffect(() => {
+    if (submission?.id && submission.id !== prevSubmissionIdRef.current) {
+      prevSubmissionIdRef.current = submission.id;
+      form.reset(toDefaults(submission));
+    }
+  }, [submission, form]);
 
   const onSubmit = form.submit(async (values) => {
     const res = editing
-      ? await updateSubmission(userId, submission.id, values, submission.photo_paths || [])
-      : await createSubmission(userId, values);
+      ? await updateFn(userId, submission.id, values, basePhotoPathsRef.current)
+      : await createFn(userId, values);
+    if (editing) {
+      const nextPaths =
+        res?.photo_paths ||
+        values.photos.filter((p) => p.kind === 'existing').map((p) => p.path);
+      basePhotoPathsRef.current = nextPaths;
+      form.setValue(
+        'photos',
+        nextPaths.map((path) => ({ kind: 'existing', path })),
+        { shouldValidate: false, shouldDirty: false, shouldTouch: false },
+      );
+      form.setValue('response', '', { shouldValidate: false, shouldDirty: false, shouldTouch: false });
+    }
     onSaved?.(res);
   });
 

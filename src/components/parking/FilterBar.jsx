@@ -1,7 +1,9 @@
+import { useRef } from 'react';
 import { Search, SlidersHorizontal, Bike, Car, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Segmented, Button } from '../common/ui';
 import { AREAS } from '../../utils/validation';
+import { sanitizeSearchInput } from '../../utils/sanitize';
 import { cn } from '../../utils/format';
 
 export const DEFAULT_FILTERS = Object.freeze({
@@ -33,20 +35,41 @@ export function activeFilterCount(f) {
 
 export function SearchBox({ value, onChange }) {
   const { t } = useTranslation();
+  const inputRef = useRef(null);
+
+  const handleClear = () => {
+    onChange('');
+    inputRef.current?.focus();
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Escape' && value.length > 0) {
+      e.preventDefault();
+      handleClear();
+    }
+  };
+
   return (
     <label className="relative block">
       <span className="sr-only">{t('map.searchLabel')}</span>
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
       <input
+        ref={inputRef}
         type="search"
         value={value}
         maxLength={80}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(sanitizeSearchInput(e.target.value))}
+        onKeyDown={handleKeyDown}
         placeholder={t('map.searchPlaceholder')}
-        className="block min-h-[44px] w-full rounded-xl border border-surface-line bg-white py-2 pl-9 pr-9 text-[15px] shadow-sm placeholder:text-ink-muted/70 focus:border-brand-teal focus:outline-none focus:ring-2 focus:ring-brand-teal/25"
+        className="block min-h-[44px] w-full rounded-xl border border-surface-line bg-white py-2 pl-9 pr-10 text-[15px] shadow-sm placeholder:text-ink-muted/70 focus:border-brand-teal focus:outline-none focus:ring-2 focus:ring-brand-teal/25"
       />
-      {value ? (
-        <button type="button" onClick={() => onChange('')} className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-ink-muted" aria-label={t('common.clear')}>
+      {value.length > 0 ? (
+        <button
+          type="button"
+          onClick={handleClear}
+          className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-ink-muted transition hover:text-ink focus-visible:ring-2 focus-visible:ring-brand-teal before:absolute before:-inset-1.5 before:content-['']"
+          aria-label="Clear search"
+        >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
       ) : null}

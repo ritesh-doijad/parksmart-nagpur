@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
 import { fetchProfile, signOut as signOutService } from '../services/authService';
 import { setLanguage } from '../i18n';
@@ -17,19 +17,24 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(isSupabaseConfigured);
   const [profileError, setProfileError] = useState(null);
   const [recovery, setRecovery] = useState(false);
+  const profileSeqRef = useRef(0);
 
   const loadProfile = useCallback(async (userId) => {
+    const seq = ++profileSeqRef.current;
     if (!userId) {
       setProfile(null);
+      setProfileError(null);
       return null;
     }
     try {
       const p = await fetchProfile(userId);
+      if (seq !== profileSeqRef.current) return null;
       setProfile(p || null);
       setProfileError(p ? null : 'not_found');
       if (p?.preferred_language) setLanguage(p.preferred_language);
       return p;
     } catch (err) {
+      if (seq !== profileSeqRef.current) return null;
       logError('profile', err);
       setProfile(null);
       setProfileError('load_failed');
@@ -55,8 +60,10 @@ export function AuthProvider({ children }) {
       if (!active) return;
       setSession(next);
       if (event === 'PASSWORD_RECOVERY') setRecovery(true);
-      if (event === 'SIGNED_OUT') {
+      if (event === 'SIGNED_OUT' || !next?.user?.id) {
+        profileSeqRef.current += 1;
         setProfile(null);
+        setProfileError(null);
         return;
       }
       if (event === 'SIGNED_IN' || event === 'USER_UPDATED' || event === 'INITIAL_SESSION') {
@@ -75,8 +82,11 @@ export function AuthProvider({ children }) {
     try {
       await signOutService(opts);
     } finally {
+      profileSeqRef.current += 1;
       setSession(null);
       setProfile(null);
+      setProfileError(null);
+      setRecovery(false);
     }
   }, []);
 

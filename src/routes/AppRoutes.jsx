@@ -8,11 +8,15 @@ import { NotFoundPage } from '../pages/public/StatusPages';
 
 // Route-level code splitting keeps the first load small on mobile networks.
 const ExplorePage = lazy(() => import('../pages/guest/ExplorePage'));
+const LandingPage = lazy(() => import('../pages/public/LandingPage'));
 const PrivacyPage = lazy(() => import('../pages/public/PrivacyPage'));
 const ScanPage = lazy(() => import('../pages/driver/ScanPage'));
 const ProfilePage = lazy(() => import('../pages/driver/ProfilePage'));
 const NotificationsPage = lazy(() => import('../pages/driver/NotificationsPage'));
 const AdminDashboardPage = lazy(() => import('../pages/admin/AdminDashboardPage'));
+const AdminIntelligencePage = lazy(() => import('../pages/admin/AdminIntelligencePage'));
+const RequestParking = lazy(() => import('../pages/driver/RequestParking'));
+const RequestDashboard = lazy(() => import('../pages/driver/RequestDashboard'));
 const QrPage = lazy(() => import('../pages/admin/QrPage'));
 
 const lazyNamed = (loader, name) => lazy(() => loader().then((m) => ({ default: m[name] })));
@@ -59,6 +63,7 @@ export default function AppRoutes() {
         <Route element={<AppShell />}>
           {/* Guest + everyone */}
           <Route index element={<ExplorePage />} />
+          <Route path="about" element={<LandingPage />} />
           <Route path="lane/:id" element={<LanePage />} />
           <Route path="q/:token" element={<QrResolvePage />} />
           <Route path="scan" element={<ScanPage />} />
@@ -75,6 +80,8 @@ export default function AppRoutes() {
           {/* Any signed-in role */}
           <Route element={<ProtectedRoute roles={SIGNED_IN} />}>
             <Route path="dashboard" element={<DriverDashboardPage />} />
+            <Route path="request-parking" element={<RequestParking />} />
+            <Route path="requests" element={<RequestDashboard />} />
             <Route path="history" element={<HistoryPage />} />
             <Route path="profile" element={<ProfilePage />} />
             <Route path="notifications" element={<NotificationsPage />} />
@@ -98,6 +105,7 @@ export default function AppRoutes() {
           <Route path="admin" element={<ProtectedRoute roles={['admin']} />}>
             <Route element={<AdminLayout />}>
               <Route index element={<AdminDashboardPage />} />
+              <Route path="intelligence" element={<AdminIntelligencePage />} />
               <Route path="verification" element={<VerificationQueuePage />} />
               <Route path="verification/:id" element={<ReviewSubmissionPage />} />
               <Route path="lanes" element={<LaneManagementPage />} />

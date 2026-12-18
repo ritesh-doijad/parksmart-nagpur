@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import { useAsync, useNow } from '../../hooks/useAsync';
 import { fetchMyClaims, fetchMyPartnerZones, fetchPartnerComplaints, fetchPartnerReports } from '../../services/contributorService';
+import { fetchOpenParkingRequests, submitParkingOffer } from '../../services/intelligenceService';
 import { fetchPublicZones, fetchZoneStatus } from '../../services/parkingService';
 import { Badge, Button, Card, DemoBadge, EmptyState, ErrorState, Modal, PageHeader, ResponsiveTable, SkeletonList } from '../../components/common/ui';
 import { AvailabilityBadge, LegalBadge, PartnerBadge } from '../../components/parking/Badges';
@@ -18,17 +19,42 @@ export function PartnerDashboardPage() {
   const { user } = useAuth();
   const now = useNow(30000);
   const [closureZone, setClosureZone] = useState(null);
+  const [offerReq, setOfferReq] = useState(null);
+  const [offerZoneId, setOfferZoneId] = useState('');
+  const [offerPrice, setOfferPrice] = useState('');
+  const [offerMsg, setOfferMsg] = useState('');
+  const [offerBusy, setOfferBusy] = useState(false);
   const { data, loading, error, reload } = useAsync(async () => {
     const zones = await fetchMyPartnerZones();
     const ids = zones.map((z) => z.id);
-    const [status, reports, complaints, claims] = await Promise.all([
+    const [status, reports, complaints, claims, openRequests] = await Promise.all([
       ids.length ? fetchZoneStatus(ids) : {},
       fetchPartnerReports(ids),
       fetchPartnerComplaints(ids),
       fetchMyClaims(user.id),
+      ids.length ? fetchOpenParkingRequests().catch(() => []) : [],
     ]);
-    return { zones, status, reports: reports || [], complaints: complaints || [], claims: claims || [] };
+    return { zones, status, reports: reports || [], complaints: complaints || [], claims: claims || [], openRequests: openRequests || [] };
   }, [user.id]);
+
+  const sendOffer = async (e) => {
+    e.preventDefault();
+    if (!offerReq || !offerZoneId) return;
+    setOfferBusy(true);
+    try {
+      await submitParkingOffer(offerReq.id, {
+        zoneId: offerZoneId,
+        estimatedPriceInr: offerPrice === '' ? null : Number(offerPrice),
+        message: offerMsg,
+      });
+      setOfferReq(null);
+      setOfferPrice('');
+      setOfferMsg('');
+      reload();
+    } finally {
+      setOfferBusy(false);
+    }
+  };
 
   const items = useMemo(
     () => (data?.zones || []).map((z) => scoreZone({ ...z, verification_status: 'approved' }, { status: data.status[z.id], now })),
@@ -114,6 +140,91 @@ export function PartnerDashboardPage() {
           );
         })}
       </div>
+
+      {data && data.zones.length > 0 ? (
+        <section id="requests" className="mt-6">
+          <h2 className="mb-2 flex items-center gap-2 font-bold text-brand-deep">
+            <Store className="h-5 w-5" aria-hidden="true" />
+            {t('requests.partnerOpenTitle')}
+          </h2>
+          {data.openRequests.length === 0 ? (
+            <p className="rounded-xl border border-surface-line bg-white p-4 text-sm text-ink-muted">{t('requests.partnerNoOpen')}</p>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {data.openRequests.map((req) => (
+                <Card key={req.id} className="p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-ink">
+                        {t(`areas.${req.area}`)} · {t(`vehicle.${req.vehicle}Short`)}
+                      </p>
+                      <p className="text-xs text-ink-muted">
+                        {t('requests.durationMins', { count: req.duration_minutes })}
+                        {req.location_note ? ` · ${req.location_note}` : ''}
+                      </p>
+                    </div>
+                    <Badge tone="brand">{t(`requests.status.${req.status}`)}</Badge>
+                  </div>
+                  {req.instructions ? <p className="mt-2 text-xs text-ink-soft">{req.instructions}</p> : null}
+                  <Button
+                    size="sm"
+                    className="mt-3"
+                    onClick={() => {
+                      setOfferReq(req);
+                      setOfferZoneId(data.zones.find((z) => z.area === req.area)?.id || data.zones[0]?.id || '');
+                    }}
+                  >
+                    {t('requests.partnerSubmitOffer')}
+                  </Button>
+                </Card>
+              ))}
+            </div>
+          )}
+          <Modal open={Boolean(offerReq)} onClose={() => setOfferReq(null)} title={t('requests.partnerSubmitOffer')}>
+            <form onSubmit={sendOffer} className="space-y-3">
+              <div>
+                <label className="mb-1 block text-sm font-semibold text-ink">{t('submission.laneName')}</label>
+                <select
+                  value={offerZoneId}
+                  onChange={(e) => setOfferZoneId(e.target.value)}
+                  className="min-h-[44px] w-full rounded-xl border border-surface-line bg-white px-3 text-sm"
+                >
+                  {data.zones.map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.name} ({t(`areas.${z.area}`)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-semibold text-ink">{t('requests.budgetField')}</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={5000}
+                  value={offerPrice}
+                  onChange={(e) => setOfferPrice(e.target.value)}
+                  placeholder="40"
+                  className="min-h-[44px] w-full rounded-xl border border-surface-line bg-white px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-semibold text-ink">{t('cause.descriptionLabel')}</label>
+                <textarea
+                  rows={2}
+                  maxLength={300}
+                  value={offerMsg}
+                  onChange={(e) => setOfferMsg(e.target.value)}
+                  className="w-full rounded-xl border border-surface-line bg-white p-3 text-sm"
+                />
+              </div>
+              <Button type="submit" className="w-full" loading={offerBusy}>
+                {t('requests.partnerSubmitOffer')}
+              </Button>
+            </form>
+          </Modal>
+        </section>
+      ) : null}
 
       {data && data.reports.length ? (
         <section className="mt-6">

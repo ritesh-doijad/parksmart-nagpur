@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Crosshair, List, Map as MapIcon, SlidersHorizontal, Sparkles, ChevronUp, ChevronDown, LocateFixed, Radio } from 'lucide-react';
+import { Crosshair, List, Map as MapIcon, SlidersHorizontal, Sparkles, ChevronUp, ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useZones } from '../../hooks/useZones';
 import { useGeolocation } from '../../hooks/useGeolocation';
@@ -15,6 +15,9 @@ import { Button, EmptyState, ErrorState, Modal, Segmented, SkeletonList, Spinner
 import LanguageSelector from '../../components/common/LanguageSelector';
 import { hasChosenLanguage, setLanguage } from '../../i18n';
 import { logSearchEvent } from '../../services/parkingService';
+import { normalizeVehicle } from '../../utils/validation';
+import { isWithinNagpur } from '../../utils/distance';
+import { Z_INDEX } from '../../constants/zIndex';
 import { cn } from '../../utils/format';
 
 const ParkingMap = lazy(() => import('../../components/map/ParkingMap'));
@@ -46,19 +49,40 @@ function WelcomeModal() {
 
 export default function ExplorePage() {
   const { t } = useTranslation();
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
   const isDesktop = useIsDesktop();
   const now = useNow(30000);
   const [params, setParams] = useSearchParams();
   const { zones, statusById, loading, error, reload, refreshStatus, realtime } = useZones();
   const geo = useGeolocation();
-  const [filters, setFilters] = useState(() => ({ ...DEFAULT_FILTERS, vehicle: profile?.preferred_vehicle || '2w' }));
+  const manualVehicleRef = useRef(false);
+  const prevUserIdRef = useRef(user?.id ?? null);
+  const [filters, setFilters] = useState(() => ({
+    ...DEFAULT_FILTERS,
+    vehicle: normalizeVehicle(profile?.preferred_vehicle, '2w'),
+  }));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [view, setView] = useState('map');
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [flyTarget, setFlyTarget] = useState(null);
   const selectedId = params.get('zone');
   const searchLogTimer = useRef(null);
+
+  useEffect(() => {
+    const currentUserId = user?.id ?? null;
+    if (currentUserId !== prevUserIdRef.current) {
+      prevUserIdRef.current = currentUserId;
+      manualVehicleRef.current = false;
+    }
+    if (manualVehicleRef.current) return;
+    const nextVehicle = normalizeVehicle(profile?.preferred_vehicle, '2w');
+    setFilters((f) => (f.vehicle === nextVehicle ? f : { ...f, vehicle: nextVehicle }));
+  }, [user?.id, profile?.preferred_vehicle]);
+
+  const setVehicle = (vehicle) => {
+    manualVehicleRef.current = true;
+    setFilters((f) => ({ ...f, vehicle: normalizeVehicle(vehicle, '2w') }));
+  };
 
   const ranked = useMemo(
     () => rankZones(zones, { userLocation: geo.position, vehicle: filters.vehicle, statusById, now }),
@@ -99,7 +123,7 @@ export default function ExplorePage() {
   const filterCount = activeFilterCount(filters);
 
   const list = (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       {loading ? <SkeletonList rows={4} /> : null}
       {error ? <ErrorState error={error} onRetry={reload} /> : null}
       {!loading && !error && filtered.length === 0 ? (
@@ -114,14 +138,16 @@ export default function ExplorePage() {
         />
       ) : null}
       {filtered.map((item) => (
-        <ZoneCard key={item.zone.id} item={item} onSelect={select} selected={item.zone.id === selectedId} />
+        <ZoneCard key={item.zone.id} item={item} onSelect={select} selected={item.zone.id === selectedId} vehicle={filters.vehicle} />
       ))}
     </div>
   );
 
+  const farFromNagpur = Boolean(geo.position && !isWithinNagpur(geo.position.lat, geo.position.lng));
+
   const bestNearMe = (
     <section aria-labelledby="best-near-me">
-      <div className="mb-2 flex items-center justify-between gap-2">
+      <div className="sticky top-0 z-10 -mx-4 mb-2 flex items-center justify-between gap-2 bg-surface-bg/95 px-4 py-2 backdrop-blur lg:bg-surface-bg/95">
         <h2 id="best-near-me" className="flex items-center gap-1.5 text-sm font-bold text-brand-deep">
           <Sparkles className="h-4 w-4 text-brand-teal" aria-hidden="true" />
           {t('rec.title')}
@@ -132,13 +158,18 @@ export default function ExplorePage() {
           </Button>
         ) : null}
       </div>
+      {farFromNagpur ? (
+        <p role="note" className="mb-3 rounded-xl border border-warn/25 bg-warn-soft/70 px-3 py-2 text-xs font-medium text-ink">
+          {t('map.farFromNagpur')}
+        </p>
+      ) : null}
       {geo.status === 'denied' ? <p className="mb-2 text-xs text-warn">{t('map.gpsDenied')}</p> : null}
       {!geo.position ? <p className="mb-2 text-xs text-ink-muted">{t('rec.noLocation')}</p> : null}
-      <div className="space-y-2">
+      <div className="space-y-3">
         {loading ? <SkeletonList rows={2} /> : null}
         {!loading && best.length === 0 ? <p className="rounded-xl bg-surface-bg px-3 py-2 text-sm text-ink-soft">{t('rec.none')}</p> : null}
         {best.map((item, i) => (
-          <ZoneCard key={item.zone.id} item={item} rank={i + 1} onSelect={select} selected={item.zone.id === selectedId} compact />
+          <ZoneCard key={item.zone.id} item={item} rank={i + 1} onSelect={select} selected={item.zone.id === selectedId} compact vehicle={filters.vehicle} />
         ))}
       </div>
     </section>
@@ -154,7 +185,7 @@ export default function ExplorePage() {
     <div className="space-y-2.5">
       <SearchBox value={filters.query} onChange={(query) => setFilters((f) => ({ ...f, query }))} />
       <div className="flex items-center gap-2">
-        <VehicleToggle value={filters.vehicle} onChange={(vehicle) => setFilters((f) => ({ ...f, vehicle }))} size="sm" />
+        <VehicleToggle value={filters.vehicle} onChange={setVehicle} size="sm" />
         <Button variant="outline" size="sm" icon={SlidersHorizontal} onClick={() => setFiltersOpen(true)} className="ml-auto" aria-haspopup="dialog">
           {t('map.filters.title')}
           {filterCount ? <span className="rounded-full bg-brand px-1.5 text-[11px] text-white">{filterCount}</span> : null}
@@ -176,61 +207,41 @@ export default function ExplorePage() {
         onSelect={select}
         userLocation={geo.position}
         flyTarget={flyTarget}
+        realtime={realtime}
+        onLocate={locate}
+        locating={geo.status === 'locating'}
+        onOpenFilters={isDesktop ? () => setFiltersOpen(true) : null}
+        filterCount={filterCount}
       />
     </Suspense>
   );
 
-  const legend = (
-    <div className="pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-white/95 px-3 py-1.5 text-[11px] font-semibold text-ink-soft shadow-card">
-      {[
-        ['bg-ok-bright', 'avail.available'],
-        ['bg-warn-bright', 'avail.limited'],
-        ['bg-danger', 'avail.full'],
-        ['bg-[#94A3B8]', 'avail.unknown'],
-      ].map(([c, k]) => (
-        <span key={k} className="flex items-center gap-1">
-          <span className={cn('h-2.5 w-2.5 rounded-full', c)} aria-hidden="true" />
-          {t(k)}
-        </span>
-      ))}
-      <span className="flex items-center gap-1" title={t(`map.realtime.${realtime}`)}>
-        <Radio className={cn('h-3 w-3', realtime === 'live' ? 'text-ok' : 'text-ink-muted')} aria-hidden="true" />
-        {t(`map.realtime.${realtime}`)}
-      </span>
-    </div>
-  );
-
   if (isDesktop) {
     return (
-      <div className="flex h-[calc(100dvh-3.5rem)]">
+      <div className="flex h-[calc(100dvh-4rem)] overflow-hidden">
         <h1 className="sr-only">{t('welcome.title')}</h1>
         <WelcomeModal />
-        <aside className="flex w-[420px] shrink-0 flex-col border-r border-surface-line bg-surface-bg">
-          <div className="space-y-3 overflow-y-auto p-4">
+        <aside style={{ zIndex: Z_INDEX.SIDEBAR }} className="flex w-[400px] shrink-0 flex-col border-r border-surface-line bg-surface-bg">
+          <div className="flex-1 space-y-4 overflow-y-auto p-4">
             {selected || selectedId ? (
               detail
             ) : (
               <>
                 {controls}
                 {bestNearMe}
-                <LocationNote />
                 <h2 className="pt-2 text-sm font-bold text-brand-deep">{t('map.allLanes', { count: filtered.length })}</h2>
                 {list}
               </>
             )}
           </div>
+          {!selected && !selectedId ? (
+            <div className="sticky bottom-0 z-10 border-t border-surface-line/70 bg-surface-bg/95 px-4 py-2.5 backdrop-blur">
+              <LocationNote />
+            </div>
+          ) : null}
         </aside>
-        <div className="relative flex-1">
+        <div style={{ zIndex: Z_INDEX.MAP }} className="relative flex-1">
           {mapNode}
-          <div className="pointer-events-none absolute left-3 top-3 z-[500]">{legend}</div>
-          <button
-            type="button"
-            onClick={locate}
-            className="absolute bottom-24 right-3 z-[500] flex h-11 w-11 items-center justify-center rounded-xl bg-white text-brand shadow-lift"
-            aria-label={t('map.useMyLocation')}
-          >
-            <LocateFixed className="h-5 w-5" aria-hidden="true" />
-          </button>
         </div>
         <Modal open={filtersOpen} onClose={() => setFiltersOpen(false)} title={t('map.filters.title')} size="sm">
           <FilterPanel filters={filters} setFilters={setFilters} onReset={() => setFilters({ ...DEFAULT_FILTERS, vehicle: filters.vehicle })} />
@@ -241,36 +252,40 @@ export default function ExplorePage() {
 
   /* ---------------- mobile / tablet ---------------- */
   return (
-    <div className="relative h-[calc(100dvh-3.5rem-4.5rem-env(safe-area-inset-bottom))]">
+    <div className="relative h-[calc(100dvh-4rem-4.5rem-env(safe-area-inset-bottom))]">
       <h1 className="sr-only">{t('welcome.title')}</h1>
       <WelcomeModal />
-      <div className="absolute inset-x-0 top-0 z-[600] space-y-2 bg-gradient-to-b from-surface-bg via-surface-bg/95 to-transparent px-3 pb-4 pt-3">
-        {controls}
-        <div className="flex items-center justify-between gap-2">
-          <Segmented
-            size="sm"
-            label={t('map.viewLabel')}
-            value={view}
-            onChange={setView}
-            options={[
-              { value: 'map', label: t('map.mapView'), icon: MapIcon },
-              { value: 'list', label: t('map.listView'), icon: List },
-            ]}
-          />
-          <Button variant="outline" size="sm" icon={Crosshair} loading={geo.status === 'locating'} onClick={locate}>
-            {t('map.nearMe')}
-          </Button>
+      <div style={{ zIndex: Z_INDEX.SIDEBAR }} className="pointer-events-none absolute inset-x-0 top-0 space-y-2 bg-gradient-to-b from-surface-bg via-surface-bg/95 to-transparent px-3 pb-4 pt-3">
+        <div className="pointer-events-auto space-y-2">
+          {controls}
+          <div className="flex items-center justify-between gap-2">
+            <Segmented
+              size="sm"
+              label={t('map.viewLabel')}
+              value={view}
+              onChange={setView}
+              options={[
+                { value: 'map', label: t('map.mapView'), icon: MapIcon },
+                { value: 'list', label: t('map.listView'), icon: List },
+              ]}
+            />
+            <Button variant="outline" size="sm" icon={Crosshair} loading={geo.status === 'locating'} onClick={locate}>
+              {t('map.nearMe')}
+            </Button>
+          </div>
         </div>
       </div>
 
       {view === 'map' ? (
         <>
-          <div className="absolute inset-0">{mapNode}</div>
-          <div className="pointer-events-none absolute inset-x-3 top-[188px] z-[500]">{legend}</div>
+          <div style={{ zIndex: Z_INDEX.MAP }} className="absolute inset-0">
+            {mapNode}
+          </div>
           <section
+            style={{ zIndex: Z_INDEX.OVERLAY }}
             className={cn(
-              'absolute inset-x-0 bottom-0 z-[700] flex flex-col rounded-t-3xl border-t border-surface-line bg-white shadow-lift transition-[max-height] duration-300',
-              selected ? 'max-h-[82%]' : sheetExpanded ? 'max-h-[75%]' : 'max-h-[44%]',
+              'absolute inset-x-0 bottom-0 flex flex-col rounded-t-3xl border-t border-surface-line bg-white shadow-lift transition-[max-height] duration-300',
+              selected ? 'max-h-[calc(100%-9rem)]' : sheetExpanded ? 'max-h-[calc(100%-12.5rem)]' : 'max-h-[42%]',
             )}
             aria-label={selected ? selected.zone.name : t('rec.title')}
           >
