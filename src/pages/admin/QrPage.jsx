@@ -1,51 +1,15 @@
-import { useEffect, useState } from 'react';
-import QRCode from 'qrcode';
-import { Download, Printer, QrCode, ShieldOff } from 'lucide-react';
+import { useState } from 'react';
+import { Printer, QrCode, ShieldOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAsync } from '../../hooks/useAsync';
 import { useToast } from '../../context/ToastContext';
 import { fetchQrOverview, generateQrCodes, revokeQr } from '../../services/adminService';
 import { Badge, Button, Card, EmptyState, ErrorState, Modal, PageHeader, ResponsiveTable, SkeletonList } from '../../components/common/ui';
 import { QrSettingsForm, RevokeReasonForm } from '../../components/verification/AdminForms';
-import { qrUrlForToken } from '../../utils/url';
+import QrSticker from '../../components/parking/QrSticker';
 import { formatDateTime, cn } from '../../utils/format';
 
-const SIZE_PX = { small: 160, medium: 220, large: 300 };
-
-/**
- * Printable lane sticker. The token exists only in memory for this page view;
- * it is never written to storage, logs or the URL.
- */
-export function QrSticker({ token, name, area, size = 'medium', errorCorrection = 'M', includeArea = true, download = false }) {
-  const { t } = useTranslation();
-  const [src, setSrc] = useState(null);
-  useEffect(() => {
-    let active = true;
-    QRCode.toDataURL(qrUrlForToken(token), { errorCorrectionLevel: errorCorrection, width: SIZE_PX[size] * 2, margin: 1, color: { dark: '#123C35', light: '#FFFFFF' } })
-      .then((url) => active && setSrc(url))
-      .catch(() => active && setSrc(null));
-    return () => {
-      active = false;
-    };
-  }, [token, size, errorCorrection]);
-
-  const fileName = `parksmart-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}.png`;
-  return (
-    <div className="qr-sticker flex flex-col items-center rounded-2xl border-2 border-brand-deep bg-white p-3 text-center" style={{ width: SIZE_PX[size] + 32 }}>
-      <p className="text-[11px] font-extrabold uppercase tracking-widest text-brand">ParkSmart Nagpur</p>
-      {src ? <img src={src} alt={t('qr.alt', { name })} width={SIZE_PX[size]} height={SIZE_PX[size]} /> : <div style={{ width: SIZE_PX[size], height: SIZE_PX[size] }} />}
-      <p className="mt-1 line-clamp-2 text-sm font-bold text-brand-deep">{name}</p>
-      {includeArea ? <p className="text-xs text-ink-muted">{t(`areas.${area}`)}</p> : null}
-      <p className="mt-1 text-[10px] text-ink-muted">{t('qr.stickerFooter')}</p>
-      {download && src ? (
-        <a href={src} download={fileName} className="no-print mt-2 inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-brand-mint px-3 text-xs font-semibold text-brand-deep">
-          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-          {t('qr.downloadPng')}
-        </a>
-      ) : null}
-    </div>
-  );
-}
+export { QrSticker };
 
 export default function QrPage() {
   const { t, i18n } = useTranslation();

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Crosshair, List, Map as MapIcon, SlidersHorizontal, Sparkles, ChevronUp, ChevronDown } from 'lucide-react';
+import { Crosshair, List, Map as MapIcon, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useZones } from '../../hooks/useZones';
 import { useGeolocation } from '../../hooks/useGeolocation';
@@ -10,6 +10,7 @@ import { useAuth } from '../../context/AuthContext';
 import { rankZones } from '../../utils/recommend';
 import ZoneCard from '../../components/parking/ZoneCard';
 import ZoneDetail from '../../components/parking/ZoneDetail';
+import BottomSheet from '../../components/parking/BottomSheet';
 import { DEFAULT_FILTERS, FilterPanel, SearchBox, VehicleToggle, activeFilterCount, applyFilters } from '../../components/parking/FilterBar';
 import { Button, EmptyState, ErrorState, Modal, Segmented, SkeletonList, Spinner } from '../../components/common/ui';
 import LanguageSelector from '../../components/common/LanguageSelector';
@@ -18,7 +19,6 @@ import { logSearchEvent } from '../../services/parkingService';
 import { normalizeVehicle } from '../../utils/validation';
 import { isWithinNagpur } from '../../utils/distance';
 import { Z_INDEX } from '../../constants/zIndex';
-import { cn } from '../../utils/format';
 
 const ParkingMap = lazy(() => import('../../components/map/ParkingMap'));
 
@@ -63,10 +63,26 @@ export default function ExplorePage() {
   }));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [view, setView] = useState('map');
-  const [sheetExpanded, setSheetExpanded] = useState(false);
+  const [sheetSnap, setSheetSnap] = useState('half');
+  const [hoveredId, setHoveredId] = useState(null);
   const [flyTarget, setFlyTarget] = useState(null);
   const selectedId = params.get('zone');
   const searchLogTimer = useRef(null);
+
+  // Keyboard shortcut: "/" focuses the search input on desktop/laptop
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+        const searchEl = document.querySelector('input[type="search"]');
+        if (searchEl) {
+          e.preventDefault();
+          searchEl.focus();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     const currentUserId = user?.id ?? null;
@@ -138,7 +154,15 @@ export default function ExplorePage() {
         />
       ) : null}
       {filtered.map((item) => (
-        <ZoneCard key={item.zone.id} item={item} onSelect={select} selected={item.zone.id === selectedId} vehicle={filters.vehicle} />
+        <ZoneCard
+          key={item.zone.id}
+          item={item}
+          onSelect={select}
+          selected={item.zone.id === selectedId}
+          hovered={item.zone.id === hoveredId}
+          onHover={setHoveredId}
+          vehicle={filters.vehicle}
+        />
       ))}
     </div>
   );
@@ -169,7 +193,17 @@ export default function ExplorePage() {
         {loading ? <SkeletonList rows={2} /> : null}
         {!loading && best.length === 0 ? <p className="rounded-xl bg-surface-bg px-3 py-2 text-sm text-ink-soft">{t('rec.none')}</p> : null}
         {best.map((item, i) => (
-          <ZoneCard key={item.zone.id} item={item} rank={i + 1} onSelect={select} selected={item.zone.id === selectedId} compact vehicle={filters.vehicle} />
+          <ZoneCard
+            key={item.zone.id}
+            item={item}
+            rank={i + 1}
+            onSelect={select}
+            selected={item.zone.id === selectedId}
+            hovered={item.zone.id === hoveredId}
+            onHover={setHoveredId}
+            compact
+            vehicle={filters.vehicle}
+          />
         ))}
       </div>
     </section>
@@ -204,6 +238,8 @@ export default function ExplorePage() {
         className="h-full w-full"
         items={filtered}
         selectedId={selectedId}
+        hoveredId={hoveredId}
+        onHover={setHoveredId}
         onSelect={select}
         userLocation={geo.position}
         flyTarget={flyTarget}
@@ -218,30 +254,44 @@ export default function ExplorePage() {
 
   if (isDesktop) {
     return (
-      <div className="flex h-[calc(100dvh-4rem)] overflow-hidden">
+      <div className="flex h-[calc(100dvh-3.5rem)] overflow-hidden">
         <h1 className="sr-only">{t('welcome.title')}</h1>
         <WelcomeModal />
-        <aside style={{ zIndex: Z_INDEX.SIDEBAR }} className="flex w-[400px] shrink-0 flex-col border-r border-surface-line bg-surface-bg">
+        <aside style={{ zIndex: Z_INDEX.SIDEBAR }} className="flex w-[320px] shrink-0 flex-col border-r border-[#E5E9E7] bg-[#F6F8F7] lg:w-[400px]">
           <div className="flex-1 space-y-4 overflow-y-auto p-4">
-            {selected || selectedId ? (
-              detail
-            ) : (
-              <>
-                {controls}
-                {bestNearMe}
-                <h2 className="pt-2 text-sm font-bold text-brand-deep">{t('map.allLanes', { count: filtered.length })}</h2>
-                {list}
-              </>
-            )}
+            {controls}
+            {bestNearMe}
+            <h2 className="pt-2 text-sm font-bold text-brand-deep">{t('map.allLanes', { count: filtered.length })}</h2>
+            {list}
           </div>
-          {!selected && !selectedId ? (
-            <div className="sticky bottom-0 z-10 border-t border-surface-line/70 bg-surface-bg/95 px-4 py-2.5 backdrop-blur">
-              <LocationNote />
-            </div>
-          ) : null}
+          <div className="sticky bottom-0 z-10 border-t border-[#E5E9E7] bg-[#F6F8F7]/95 px-4 py-2.5 backdrop-blur">
+            <LocationNote />
+          </div>
         </aside>
         <div style={{ zIndex: Z_INDEX.MAP }} className="relative flex-1">
           {mapNode}
+          {selected || selectedId ? (
+            <aside
+              style={{ zIndex: Z_INDEX.OVERLAY }}
+              aria-label={selected?.zone.name || t('errors.notFound')}
+              className="absolute bottom-3 right-3 top-3 flex w-[420px] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-2xl border border-[#E5E9E7] bg-white shadow-lift"
+            >
+              <div className="flex items-center justify-between border-b border-[#E5E9E7] px-4 py-2.5">
+                <span className="truncate text-xs font-semibold uppercase tracking-wider text-[#5F6F69]">
+                  {selected?.zone.name || ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => select(null)}
+                  aria-label={t('common.close')}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-[#5F6F69] hover:bg-[#E6F4F0] hover:text-[#0F5C4D]"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto p-4">{detail}</div>
+            </aside>
+          ) : null}
         </div>
         <Modal open={filtersOpen} onClose={() => setFiltersOpen(false)} title={t('map.filters.title')} size="sm">
           <FilterPanel filters={filters} setFilters={setFilters} onReset={() => setFilters({ ...DEFAULT_FILTERS, vehicle: filters.vehicle })} />
@@ -252,7 +302,7 @@ export default function ExplorePage() {
 
   /* ---------------- mobile / tablet ---------------- */
   return (
-    <div className="relative h-[calc(100dvh-4rem-4.5rem-env(safe-area-inset-bottom))]">
+    <div className="relative h-[calc(100dvh-3.5rem-4.5rem-env(safe-area-inset-bottom))]">
       <h1 className="sr-only">{t('welcome.title')}</h1>
       <WelcomeModal />
       <div style={{ zIndex: Z_INDEX.SIDEBAR }} className="pointer-events-none absolute inset-x-0 top-0 space-y-2 bg-gradient-to-b from-surface-bg via-surface-bg/95 to-transparent px-3 pb-4 pt-3">
@@ -281,41 +331,30 @@ export default function ExplorePage() {
           <div style={{ zIndex: Z_INDEX.MAP }} className="absolute inset-0">
             {mapNode}
           </div>
-          <section
-            style={{ zIndex: Z_INDEX.OVERLAY }}
-            className={cn(
-              'absolute inset-x-0 bottom-0 flex flex-col rounded-t-3xl border-t border-surface-line bg-white shadow-lift transition-[max-height] duration-300',
-              selected ? 'max-h-[calc(100%-9rem)]' : sheetExpanded ? 'max-h-[calc(100%-12.5rem)]' : 'max-h-[42%]',
-            )}
-            aria-label={selected ? selected.zone.name : t('rec.title')}
+          <BottomSheet
+            snap={sheetSnap}
+            onSnapChange={(next) => {
+              if (selected) select(null);
+              else setSheetSnap(next);
+            }}
+            hasSelection={Boolean(selected || selectedId)}
+            label={selected ? selected.zone.name : t('rec.title')}
           >
-            <button
-              type="button"
-              onClick={() => (selected ? select(null) : setSheetExpanded((v) => !v))}
-              className="flex w-full flex-col items-center pt-2"
-              aria-label={selected ? t('common.close') : sheetExpanded ? t('map.collapse') : t('map.expand')}
-              aria-expanded={selected ? true : sheetExpanded}
-            >
-              <span className="h-1.5 w-10 rounded-full bg-surface-line" aria-hidden="true" />
-              {!selected ? (sheetExpanded ? <ChevronDown className="h-4 w-4 text-ink-muted" aria-hidden="true" /> : <ChevronUp className="h-4 w-4 text-ink-muted" aria-hidden="true" />) : null}
-            </button>
-            <div className="overflow-y-auto overscroll-contain px-4 pb-4">
-              {selected || selectedId ? (
-                detail
-              ) : (
-                <div className="space-y-3">
-                  {bestNearMe}
-                  <LocationNote />
-                  {sheetExpanded ? (
-                    <>
-                      <h2 className="pt-1 text-sm font-bold text-brand-deep">{t('map.allLanes', { count: filtered.length })}</h2>
-                      {list}
-                    </>
-                  ) : null}
-                </div>
-              )}
-            </div>
-          </section>
+            {selected || selectedId ? (
+              detail
+            ) : (
+              <div className="space-y-3">
+                {bestNearMe}
+                <LocationNote />
+                {sheetSnap === 'full' ? (
+                  <>
+                    <h2 className="pt-1 text-sm font-bold text-brand-deep">{t('map.allLanes', { count: filtered.length })}</h2>
+                    {list}
+                  </>
+                ) : null}
+              </div>
+            )}
+          </BottomSheet>
         </>
       ) : (
         <div className="absolute inset-0 overflow-y-auto px-3 pb-6 pt-[200px]">

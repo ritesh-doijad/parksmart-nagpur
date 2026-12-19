@@ -58,7 +58,7 @@ export function DriverDashboardPage() {
               <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-sm text-ink-muted">{t('session.none')}</p>
                 <div className="flex gap-2">
-                  <Link to="/" className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-surface-line bg-white px-4 text-sm font-semibold">
+                  <Link to="/map" className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-surface-line bg-white px-4 text-sm font-semibold">
                     <MapPin className="h-4 w-4" aria-hidden="true" />
                     {t('nav.map')}
                   </Link>

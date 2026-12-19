@@ -97,11 +97,16 @@ export async function deleteMyAccount() {
 
 /* ---------------- notifications ---------------- */
 
-export async function fetchNotifications(userId) {
+export async function fetchNotifications(userId, { limit = 50, offset = 0, unreadOnly = false } = {}) {
   const client = requireClient();
-  return runQuery(
-    client.from('notifications').select('id,kind,params,link,read_at,created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(50),
-  );
+  let q = client
+    .from('notifications')
+    .select('id,kind,params,link,read_at,created_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .range(offset, offset + limit - 1);
+  if (unreadOnly) q = q.is('read_at', null);
+  return runQuery(q);
 }
 
 export async function markNotificationsRead(userId, ids = null) {
@@ -109,6 +114,37 @@ export async function markNotificationsRead(userId, ids = null) {
   let q = client.from('notifications').update({ read_at: new Date().toISOString() }).eq('user_id', userId).is('read_at', null);
   if (ids) q = q.in('id', ids);
   return runQuery(q);
+}
+
+export async function deleteNotification(userId, id) {
+  const client = requireClient();
+  return runQuery(client.from('notifications').delete().eq('user_id', userId).eq('id', id));
+}
+
+export async function fetchNotificationPreferences(userId) {
+  const client = requireClient();
+  return runQuery(
+    client
+      .from('notification_preferences')
+      .select('submissions,complaints,status_changes,summaries,in_app,browser_push,email,sound')
+      .eq('user_id', userId)
+      .maybeSingle(),
+  );
+}
+
+export async function saveNotificationPreferences(userId, prefs) {
+  const client = requireClient();
+  return runQuery(
+    client
+      .from('notification_preferences')
+      .upsert({ user_id: userId, ...prefs, updated_at: new Date().toISOString() })
+      .select('submissions,complaints,status_changes,summaries,in_app,browser_push,email,sound')
+      .single(),
+  );
+}
+
+export function sendTestNotification() {
+  return callRpc('send_test_notification');
 }
 
 export function subscribeToNotifications(userId, onInsert) {

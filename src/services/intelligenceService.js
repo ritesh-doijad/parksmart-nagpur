@@ -80,7 +80,7 @@ export async function fetchMyParkingRequests(driverId) {
   return runQuery(
     supabase
       .from('parking_requests')
-      .select('*, parking_request_offers(id,zone_id,estimated_price_inr,message,status,created_at,parking_zones(name,area,capacity_2w,capacity_4w))')
+      .select('id,driver_id,area,location_note,vehicle,duration_minutes,preferred_arrival,budget_inr,instructions,status,accepted_offer_id,expires_at,created_at,updated_at,parking_request_offers(id,zone_id,estimated_price_inr,message,status,created_at,parking_zones(name,area,capacity_2w,capacity_4w))')
       .eq('driver_id', driverId)
       .order('created_at', { ascending: false })
       .limit(30),

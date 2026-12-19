@@ -8,7 +8,9 @@ alter table public.notifications drop constraint if exists notifications_kind_ch
 alter table public.notifications add constraint notifications_kind_check check (kind in (
   'submission_status', 'claim_decision', 'complaint_update', 'role_changed',
   'zone_complaint', 'zone_closed', 'welcome',
-  'parking_request_new', 'parking_offer_received', 'parking_offer_accepted', 'data_conflict_escalated'
+  'parking_request_new', 'parking_offer_received', 'parking_offer_accepted', 'data_conflict_escalated',
+  'submission_pending_admin', 'complaint_new_admin', 'high_full_reports',
+  'saved_lane_status', 'report_thanks', 'test_notification'
 ));
 
 -- ---------------------------------------------------------------------
@@ -807,3 +809,334 @@ grant execute on function public.detect_and_open_confirmation(uuid) to authentic
 grant execute on function public.submit_confirmation_response(uuid, text) to authenticated;
 grant execute on function public.admin_resolve_confirmation(uuid, public.availability_status, text) to authenticated;
 grant execute on function public.admin_intelligence_stats(text, public.vehicle_type, integer) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Contributor QR Sticker Generation (for own approved submissions only)
+-- ---------------------------------------------------------------------
+create or replace function public.contributor_qr_overview()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid  uuid := auth.uid();
+  v_role public.app_role;
+begin
+  perform private.require_user();
+  v_role := private.caller_role();
+  if v_role not in ('contributor', 'partner', 'admin') then
+    return private.deny('contributor_qr_overview');
+  end if;
+
+  return jsonb_build_object('zones', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'zone_id', z.id,
+      'name', z.name,
+      'area', z.area,
+      'is_active', z.is_active,
+      'qr_active', q.id is not null,
+      'qr_created_at', q.created_at
+    ) order by z.area, z.name)
+    from public.parking_zones z
+    join public.zone_submissions s on s.id = z.submission_id
+    left join public.zone_qr_codes q on q.zone_id = z.id and q.is_active
+    where z.verification_status = 'approved'
+      and s.contributor_id = v_uid
+  ), '[]'::jsonb));
+end;
+$$;
+
+create or replace function public.contributor_generate_qr(p_zone_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid   uuid := auth.uid();
+  v_role  public.app_role;
+  v_token text;
+begin
+  perform private.require_user();
+  v_role := private.caller_role();
+  if v_role not in ('contributor', 'partner', 'admin') then
+    return private.deny('contributor_generate_qr');
+  end if;
+
+  if not exists (
+    select 1
+    from public.parking_zones z
+    join public.zone_submissions s on s.id = z.submission_id
+    where z.id = p_zone_id
+      and z.verification_status = 'approved'
+      and s.contributor_id = v_uid
+  ) then
+    return private.deny('contributor_generate_qr');
+  end if;
+
+  update public.zone_qr_codes
+  set is_active = false, revoked_at = now(), revoked_by = v_uid
+  where zone_id = p_zone_id and is_active;
+
+  v_token := private.new_qr_token();
+  insert into public.zone_qr_codes (zone_id, token_hash, created_by)
+  values (p_zone_id, private.hash_qr_token(v_token), v_uid);
+
+  perform private.audit('qr.regenerated', 'parking_zone', p_zone_id::text, jsonb_build_object('by', 'contributor'));
+  return jsonb_build_object('zone_id', p_zone_id, 'token', v_token);
+end;
+$$;
+
+grant execute on function public.contributor_qr_overview() to authenticated;
+grant execute on function public.contributor_generate_qr(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- ParkSmart 2.0 Notifications: metadata, preferences, dedupe, triggers
+-- ---------------------------------------------------------------------
+alter table public.notifications
+  add column if not exists entity_type text,
+  add column if not exists entity_id text,
+  add column if not exists priority text not null default 'normal' check (priority in ('normal', 'high'));
+
+alter table public.notifications
+  drop column if exists is_read;
+alter table public.notifications
+  add column is_read boolean generated always as (read_at is not null) stored;
+
+create index if not exists notifications_user_read_idx
+  on public.notifications (user_id, is_read, created_at desc);
+
+create table if not exists public.notification_preferences (
+  user_id        uuid primary key references public.profiles (id) on delete cascade,
+  submissions    boolean not null default true,
+  complaints     boolean not null default true,
+  status_changes boolean not null default true,
+  summaries      boolean not null default true,
+  in_app         boolean not null default true,
+  browser_push   boolean not null default false,
+  email          boolean not null default false,
+  sound          boolean not null default false,
+  updated_at     timestamptz not null default now()
+);
+
+alter table public.notification_preferences enable row level security;
+revoke all on table public.notification_preferences from anon, authenticated;
+grant select, insert, update on public.notification_preferences to authenticated;
+
+drop policy if exists notif_prefs_own on public.notification_preferences;
+create policy notif_prefs_own on public.notification_preferences
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+-- Allow users to delete their own notifications via RLS or RPC
+grant delete on public.notifications to authenticated;
+drop policy if exists notifications_delete_own on public.notifications;
+create policy notifications_delete_own on public.notifications
+  for delete to authenticated
+  using (user_id = auth.uid());
+
+-- Deduplicated & preference-aware notification helper
+create or replace function private.notify_smart(
+  p_user uuid,
+  p_kind text,
+  p_params jsonb default '{}'::jsonb,
+  p_link text default null,
+  p_entity_type text default null,
+  p_entity_id text default null,
+  p_priority text default 'normal'
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_prefs public.notification_preferences%rowtype;
+begin
+  if p_user is null then return; end if;
+
+  select * into v_prefs from public.notification_preferences where user_id = p_user;
+  if found then
+    if not v_prefs.in_app then return; end if;
+    if p_kind in ('submission_status', 'submission_pending_admin') and not v_prefs.submissions then return; end if;
+    if p_kind in ('complaint_update', 'zone_complaint', 'complaint_new_admin') and not v_prefs.complaints then return; end if;
+    if p_kind in ('saved_lane_status', 'high_full_reports', 'zone_closed') and not v_prefs.status_changes then return; end if;
+  end if;
+
+  -- Deduplicate identical entity+event within 5 minutes
+  if p_entity_type is not null and p_entity_id is not null then
+    if exists (
+      select 1 from public.notifications n
+      where n.user_id = p_user
+        and n.kind = p_kind
+        and n.entity_type = p_entity_type
+        and n.entity_id = p_entity_id
+        and n.created_at > now() - interval '5 minutes'
+    ) then
+      return;
+    end if;
+  end if;
+
+  insert into public.notifications (user_id, kind, params, link, entity_type, entity_id, priority)
+  values (p_user, p_kind, coalesce(p_params, '{}'::jsonb), p_link, p_entity_type, p_entity_id, coalesce(p_priority, 'normal'));
+end;
+$$;
+
+create or replace function public.send_test_notification()
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform private.require_user();
+  perform private.notify_smart(
+    auth.uid(),
+    'test_notification',
+    jsonb_build_object('at', to_char(now(), 'HH24:MI')),
+    '/notifications',
+    'test',
+    auth.uid()::text,
+    'normal'
+  );
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+create or replace function public.cleanup_old_notifications()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare v_deleted integer;
+begin
+  delete from public.notifications
+  where read_at is not null and created_at < now() - interval '60 days';
+  get diagnostics v_deleted = row_count;
+  return v_deleted;
+end;
+$$;
+
+-- Trigger: notify admins on new submission
+create or replace function private.trg_notify_submission_admin()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare v_admin uuid;
+begin
+  for v_admin in select id from public.profiles where role = 'admin' and not is_disabled loop
+    perform private.notify_smart(
+      v_admin,
+      'submission_pending_admin',
+      jsonb_build_object('lane', new.lane_name),
+      '/admin/verification/' || new.id::text,
+      'zone_submission',
+      new.id::text,
+      'normal'
+    );
+  end loop;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_submission_notify_admin on public.zone_submissions;
+create trigger trg_submission_notify_admin
+  after insert on public.zone_submissions
+  for each row execute function private.trg_notify_submission_admin();
+
+-- Trigger: notify admins on new complaint
+create or replace function private.trg_notify_complaint_admin()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare v_admin uuid;
+begin
+  for v_admin in select id from public.profiles where role = 'admin' and not is_disabled loop
+    perform private.notify_smart(
+      v_admin,
+      'complaint_new_admin',
+      jsonb_build_object('category', new.category::text),
+      '/admin/complaints',
+      'complaint',
+      new.id::text,
+      'high'
+    );
+  end loop;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_complaint_notify_admin on public.complaints;
+create trigger trg_complaint_notify_admin
+  after insert on public.complaints
+  for each row execute function private.trg_notify_complaint_admin();
+
+-- Trigger: notify drivers who saved the lane + alert admins on high "full" report volume
+create or replace function private.trg_notify_report_events()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_fav   record;
+  v_admin uuid;
+  v_name  text;
+  v_full  integer;
+begin
+  select name into v_name from public.parking_zones where id = new.zone_id;
+
+  if new.status in ('available', 'full') then
+    for v_fav in
+      select user_id from public.favourites
+      where zone_id = new.zone_id and user_id <> coalesce(new.reporter_id, '00000000-0000-0000-0000-000000000000'::uuid)
+    loop
+      perform private.notify_smart(
+        v_fav.user_id,
+        'saved_lane_status',
+        jsonb_build_object('lane', coalesce(v_name, ''), 'status', new.status::text),
+        '/lane/' || new.zone_id::text,
+        'parking_zone',
+        new.zone_id::text,
+        'normal'
+      );
+    end loop;
+  end if;
+
+  if new.status = 'full' then
+    select count(*) into v_full
+    from public.parking_reports
+    where zone_id = new.zone_id and status = 'full' and created_at > now() - interval '15 minutes';
+    if v_full >= 3 then
+      for v_admin in select id from public.profiles where role = 'admin' and not is_disabled loop
+        perform private.notify_smart(
+          v_admin,
+          'high_full_reports',
+          jsonb_build_object('lane', coalesce(v_name, ''), 'count', v_full),
+          '/lane/' || new.zone_id::text,
+          'parking_zone_full',
+          new.zone_id::text,
+          'high'
+        );
+      end loop;
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_report_notify_events on public.parking_reports;
+create trigger trg_report_notify_events
+  after insert on public.parking_reports
+  for each row execute function private.trg_notify_report_events();
+
+grant execute on function public.send_test_notification() to authenticated;

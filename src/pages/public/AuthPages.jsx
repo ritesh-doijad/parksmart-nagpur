@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { MotionConfig, motion } from 'framer-motion';
 import { MailCheck, KeyRound, CheckCircle2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Card, Spinner } from '../../components/common/ui';
@@ -16,20 +17,42 @@ function AuthLayout({ title, subtitle, children, footer }) {
   const { t } = useTranslation();
   const { configured } = useAuth();
   return (
-    <div className="mx-auto flex min-h-[calc(100dvh-8rem)] w-full max-w-md flex-col justify-center px-4 py-8">
-      <div className="mb-6 flex justify-center">
-        <Logo />
-      </div>
-      <Card className="p-5 sm:p-7">
-        <h1 className="text-xl font-bold text-brand-deep">{title}</h1>
-        {subtitle ? <p className="mt-1 text-sm text-ink-muted">{subtitle}</p> : null}
-        {!configured ? (
-          <p role="note" className="mt-4 rounded-xl bg-[#EEF2FF] px-3 py-2 text-xs text-[#3730A3]">{t('demo.notConfigured')}</p>
+    <MotionConfig reducedMotion="user">
+      <div className="mx-auto flex min-h-[calc(100dvh-8rem)] w-full max-w-md flex-col justify-center px-4 py-8">
+        <motion.div
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+          className="mb-6 flex justify-center"
+        >
+          <Logo />
+        </motion.div>
+        <motion.div
+          initial={{ opacity: 0, y: 18, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.45, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <Card className="p-5 sm:p-7">
+            <h1 className="text-xl font-bold text-brand-deep">{title}</h1>
+            {subtitle ? <p className="mt-1 text-sm text-ink-muted">{subtitle}</p> : null}
+            {!configured ? (
+              <p role="note" className="mt-4 rounded-xl bg-[#EEF2FF] px-3 py-2 text-xs text-[#3730A3]">{t('demo.notConfigured')}</p>
+            ) : null}
+            <div className="mt-5">{children}</div>
+          </Card>
+        </motion.div>
+        {footer ? (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.4, delay: 0.16 }}
+            className="mt-4 text-center text-sm text-ink-soft"
+          >
+            {footer}
+          </motion.div>
         ) : null}
-        <div className="mt-5">{children}</div>
-      </Card>
-      {footer ? <div className="mt-4 text-center text-sm text-ink-soft">{footer}</div> : null}
-    </div>
+      </div>
+    </MotionConfig>
   );
 }
 

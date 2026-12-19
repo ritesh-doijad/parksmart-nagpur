@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import AppShell from '../components/layout/AppShell';
 import AdminLayout from '../components/layout/AdminLayout';
 import ProtectedRoute, { GuestOnlyRoute } from './ProtectedRoute';
@@ -13,6 +13,7 @@ const PrivacyPage = lazy(() => import('../pages/public/PrivacyPage'));
 const ScanPage = lazy(() => import('../pages/driver/ScanPage'));
 const ProfilePage = lazy(() => import('../pages/driver/ProfilePage'));
 const NotificationsPage = lazy(() => import('../pages/driver/NotificationsPage'));
+const NotificationPreferencesPage = lazy(() => import('../pages/driver/NotificationPreferencesPage'));
 const AdminDashboardPage = lazy(() => import('../pages/admin/AdminDashboardPage'));
 const AdminIntelligencePage = lazy(() => import('../pages/admin/AdminIntelligencePage'));
 const RequestParking = lazy(() => import('../pages/driver/RequestParking'));
@@ -60,10 +61,11 @@ export default function AppRoutes() {
   return (
     <Suspense fallback={<Spinner className="min-h-[50vh]" />}>
       <Routes>
+        <Route path="/" element={<LandingPage />} />
         <Route element={<AppShell />}>
           {/* Guest + everyone */}
-          <Route index element={<ExplorePage />} />
-          <Route path="about" element={<LandingPage />} />
+          <Route path="map" element={<ExplorePage />} />
+          <Route path="about" element={<Navigate to="/" replace />} />
           <Route path="lane/:id" element={<LanePage />} />
           <Route path="q/:token" element={<QrResolvePage />} />
           <Route path="scan" element={<ScanPage />} />
@@ -85,6 +87,7 @@ export default function AppRoutes() {
             <Route path="history" element={<HistoryPage />} />
             <Route path="profile" element={<ProfilePage />} />
             <Route path="notifications" element={<NotificationsPage />} />
+            <Route path="settings/notifications" element={<NotificationPreferencesPage />} />
             <Route path="complaints" element={<ComplaintsPage />} />
             <Route path="partner/claim" element={<ClaimLanePage />} />
           </Route>

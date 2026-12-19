@@ -9,8 +9,18 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('guest sees demo lanes, legal status and the demo label', async ({ page }) => {
+test('public landing page is the first entry point and Continue as Guest opens the map', async ({ page }) => {
   await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Know where to park');
+  await expect(page.getByRole('link', { name: 'Continue as Guest' }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Register as Parking Owner' }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Super Admin Login' })).toBeVisible();
+  await page.getByRole('link', { name: 'Continue as Guest' }).first().click();
+  await expect(page).toHaveURL(/\/map$/);
+});
+
+test('guest sees demo lanes, legal status and the demo label', async ({ page }) => {
+  await page.goto('/map');
   await expect(page.getByText('Preview mode: showing demo data.')).toBeVisible({ timeout: 15000 });
   const listToggle = page.getByRole('radio', { name: 'List' });
   if (await listToggle.isVisible()) {
@@ -23,7 +33,7 @@ test('guest sees demo lanes, legal status and the demo label', async ({ page }) 
 
 test('mobile bottom sheet expands and switches between map and list views', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto('/');
+  await page.goto('/map');
   const expandBtn = page.getByRole('button', { name: 'Expand list' });
   await expect(expandBtn).toBeVisible();
   await expandBtn.click();
@@ -41,7 +51,7 @@ test('first visit shows the language chooser and switching to Hindi translates t
     window.sessionStorage.setItem('e2e.keepWelcome', '1');
     window.localStorage.removeItem('parksmart.lang');
   });
-  await page.goto('/');
+  await page.goto('/map');
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await dialog.getByRole('radio', { name: 'हिन्दी' }).click();
@@ -84,7 +94,7 @@ test('security headers / unsafe content: no inline scripts in the built page', a
 for (const width of [320, 360, 375, 430, 768, 1024, 1440]) {
   test(`no horizontal overflow at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
-    for (const path of ['/', LANE, '/register', '/login', '/privacy', '/scan']) {
+    for (const path of ['/', '/map', LANE, '/register', '/login', '/privacy', '/scan']) {
       await page.goto(path);
       await page.waitForLoadState('networkidle').catch(() => {});
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

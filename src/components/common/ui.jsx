@@ -303,19 +303,51 @@ export function ResponsiveTable({ columns, rows, rowKey = 'id', caption, mobileT
   );
 }
 
-export function StatCard({ label, value, icon: Icon, hint, tone = 'brand' }) {
+const STAT_TONES = {
+  brand: 'bg-[#E6F4F0] text-[#0F5C4D]',
+  green: 'bg-[#E6F4F0] text-[#0F5C4D]',
+  teal: 'bg-teal-50 text-teal-700',
+  blue: 'bg-blue-50 text-blue-700',
+  purple: 'bg-purple-50 text-purple-700',
+  warn: 'bg-amber-50 text-amber-700',
+  amber: 'bg-amber-50 text-amber-700',
+  danger: 'bg-red-50 text-red-700',
+  red: 'bg-red-50 text-red-700',
+  slate: 'bg-slate-100 text-slate-700',
+};
+
+export function StatCard({ label, value, icon: Icon, hint, tone = 'brand', compact = false, emptyHint, className }) {
+  const isZero = value === 0 || value === '0';
   return (
-    <Card className="p-4">
+    <Card className={cn('h-full rounded-[12px] border-[#E5E9E7] shadow-[0_1px_2px_rgba(0,0,0,0.04)]', compact ? 'flex min-h-[96px] flex-col justify-between gap-1 p-3.5' : 'p-4', className)}>
       <div className="flex items-start justify-between gap-2">
-        <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{label}</p>
+        <p className="min-w-0 flex-1 text-[11px] font-semibold uppercase tracking-[0.04em] leading-snug text-[#5F6F69]">{label}</p>
         {Icon ? (
-          <span className={cn('flex h-9 w-9 items-center justify-center rounded-xl', tone === 'warn' ? 'bg-warn-soft text-warn' : tone === 'danger' ? 'bg-danger-soft text-danger' : 'bg-brand-mint text-brand')}>
-            <Icon className="h-5 w-5" aria-hidden="true" />
+          <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', STAT_TONES[tone] || STAT_TONES.brand)}>
+            <Icon className="h-4 w-4" aria-hidden="true" />
           </span>
         ) : null}
       </div>
-      <p className="mt-2 text-2xl font-bold text-brand-deep">{value}</p>
-      {hint ? <p className="mt-1 text-xs text-ink-muted">{hint}</p> : null}
+      <p className={cn('font-bold leading-[1.1] tabular-nums', compact ? 'text-[28px]' : 'text-2xl', isZero && emptyHint ? 'text-[#5F6F69]' : 'text-[#0F1F1A]')}>
+        {value}
+      </p>
+      <p className="text-xs leading-[1.35] text-[#5F6F69]">{isZero && emptyHint ? emptyHint : hint || '\u00A0'}</p>
     </Card>
   );
+}
+
+const STATUS_BADGE_TONES = {
+  pending: 'warn',
+  under_review: 'brand',
+  needs_info: 'warn',
+  approved: 'ok',
+  rejected: 'danger',
+  open: 'danger',
+  in_review: 'warn',
+  resolved: 'ok',
+  dismissed: 'neutral',
+};
+
+export function StatusBadge({ status, label }) {
+  return <Badge tone={STATUS_BADGE_TONES[status] || 'neutral'}>{label || status}</Badge>;
 }

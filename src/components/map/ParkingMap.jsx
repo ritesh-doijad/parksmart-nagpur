@@ -28,7 +28,21 @@ function InvalidateOnResize() {
 /**
  * items: ranked results from rankZones() (zone, availability, usable...)
  */
-export default function ParkingMap({ items, selectedId, onSelect, userLocation, flyTarget, className, realtime = 'connecting', onLocate, locating = false, onOpenFilters, filterCount = 0 }) {
+export default function ParkingMap({
+  items,
+  selectedId,
+  hoveredId = null,
+  onHover,
+  onSelect,
+  userLocation,
+  flyTarget,
+  className,
+  realtime = 'connecting',
+  onLocate,
+  locating = false,
+  onOpenFilters,
+  filterCount = 0,
+}) {
   const { t } = useTranslation();
   return (
     <MapContainer
@@ -50,10 +64,14 @@ export default function ParkingMap({ items, selectedId, onSelect, userLocation, 
         <Marker
           key={item.zone.id}
           position={[item.zone.latitude, item.zone.longitude]}
-          icon={markerIcon(item.availability.status, { selected: item.zone.id === selectedId, notLegal: !item.usable })}
+          icon={markerIcon(item.availability.status, { selected: item.zone.id === selectedId || item.zone.id === hoveredId, notLegal: !item.usable })}
           title={item.zone.name}
           keyboard
-          eventHandlers={{ click: () => onSelect(item.zone.id) }}
+          eventHandlers={{
+            click: () => onSelect(item.zone.id),
+            mouseover: () => onHover?.(item.zone.id),
+            mouseout: () => onHover?.(null),
+          }}
         >
           <Tooltip direction="top" offset={[0, -30]}>
             {item.zone.name}

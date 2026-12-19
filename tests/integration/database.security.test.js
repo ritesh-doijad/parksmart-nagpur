@@ -567,4 +567,87 @@ describe('ParkSmart 2.0 security & intelligence workflows', () => {
     expect(Number(stats.accepted_requests)).toBeGreaterThanOrEqual(1);
     expect(Number(stats.confirmed_count)).toBeGreaterThanOrEqual(1);
   });
+
+  it('contributor QR generation: only owner of approved submission can generate QR, no duplicate zones', async () => {
+    // Driver cannot call contributor QR RPCs
+    await asUser(ids.driver);
+    expect((await rpc('contributor_qr_overview')).error).toBe('forbidden');
+    expect((await rpc('contributor_generate_qr', { p_zone_id: DEMO_ZONE })).error).toBe('forbidden');
+
+    // Contributor cannot generate QR for someone else's approved zone
+    await asUser(ids.contributor);
+    expect((await rpc('contributor_generate_qr', { p_zone_id: DEMO_ZONE })).error).toBe('forbidden');
+
+    // Contributor submits a lane -> Admin approves it -> Contributor can generate QR
+    const p = await uploadPhoto(ids.contributor);
+    await asUser(ids.contributor);
+    const sub = await rpc('submit_zone', {
+      p_lane_name: 'Contrib QR Lane',
+      p_area: 'Dharampeth',
+      p_latitude: 21.142,
+      p_longitude: 79.062,
+      p_capacity_2w: 15,
+      p_capacity_4w: 3,
+      p_restrictions: null,
+      p_road_notes: null,
+      p_observations: null,
+      p_photo_paths: [p],
+    });
+    await asUser(ids.admin);
+    const approved = await rpc('admin_approve_submission', {
+      p_id: sub.id,
+      p_name: 'Contrib QR Lane',
+      p_area: 'Dharampeth',
+      p_latitude: 21.142,
+      p_longitude: 79.062,
+      p_capacity_2w: 15,
+      p_capacity_4w: 3,
+      p_allowed_from: '08:00:00',
+      p_allowed_to: '22:00:00',
+      p_restrictions: null,
+    });
+
+    await asUser(ids.contributor);
+    const overview = await rpc('contributor_qr_overview');
+    expect(overview.zones.some((z) => z.zone_id === approved.zone_id)).toBe(true);
+
+    const qr = await rpc('contributor_generate_qr', { p_zone_id: approved.zone_id });
+    expect(qr.zone_id).toBe(approved.zone_id);
+    expect(qr.token).toHaveLength(43);
+
+    // Resolving the generated QR token points to the exact approved zone
+    const resolved = await rpc('resolve_qr', { p_token: qr.token });
+    expect(resolved.zone_id).toBe(approved.zone_id);
+
+    // Regenerating QR keeps exactly 1 active QR code and 1 zone record
+    await rpc('contributor_generate_qr', { p_zone_id: approved.zone_id });
+    await asSuper();
+    const activeQrs = await db.query(`select id from public.zone_qr_codes where zone_id = $1 and is_active`, [approved.zone_id]);
+    expect(activeQrs.rows).toHaveLength(1);
+  });
+
+  it('notifications: dedupe within 5 minutes, admin triggers, and preference/RLS isolation', async () => {
+    await asUser(ids.driver);
+    const first = await rpc('send_test_notification');
+    expect(first.ok).toBe(true);
+    // Second call within 5 minutes is deduplicated
+    await rpc('send_test_notification');
+
+    const myNotifs = await db.query(`select id, kind from public.notifications where user_id = $1 and kind = 'test_notification'`, [ids.driver]);
+    expect(myNotifs.rows).toHaveLength(1);
+
+    // Another user cannot delete driver's notification
+    await asUser(ids.contributor);
+    await db.query(`delete from public.notifications where id = $1`, [myNotifs.rows[0].id]);
+    await asSuper();
+    const stillThere = await db.query(`select id from public.notifications where id = $1`, [myNotifs.rows[0].id]);
+    expect(stillThere.rows).toHaveLength(1);
+
+    // Trigger: new complaint notifies admin
+    await asUser(ids.driver);
+    await rpc('submit_complaint', { p_zone_id: DEMO_ZONE, p_category: 'wrong_info', p_description: 'Timings are different on site.' });
+    await asUser(ids.admin);
+    const adminAlerts = await db.query(`select id from public.notifications where user_id = $1 and kind = 'complaint_new_admin'`, [ids.admin]);
+    expect(adminAlerts.rows.length).toBeGreaterThanOrEqual(1);
+  });
 });

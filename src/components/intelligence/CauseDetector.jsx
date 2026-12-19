@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
 import { Flame, MessageSquarePlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import { useAsync } from '../../hooks/useAsync';
 import { fetchZoneCauses, summarizeZoneCauses } from '../../services/intelligenceService';
 import { Badge, Button, Card, Modal } from '../common/ui';
+import GuestUpgradeModal from '../common/GuestUpgradeModal';
 import CauseBreakdown from './CauseBreakdown';
 import CauseReportForm from './CauseReportForm';
 import { formatDateTime } from '../../utils/format';
@@ -24,16 +24,15 @@ const CONFIDENCE_TONES = {
 export default function CauseDetector({ zone, availabilityStatus = 'unknown' }) {
   const { t, i18n } = useTranslation();
   const { configured, user, role } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
   const [open, setOpen] = useState(false);
+  const [guestModalOpen, setGuestModalOpen] = useState(false);
   const { data: reports, reload } = useAsync(() => fetchZoneCauses(zone.id), [zone.id]);
   const summary = summarizeZoneCauses(reports || []);
   const signedIn = Boolean(user && role);
 
   const onReportClick = () => {
     if (!signedIn) {
-      navigate(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+      setGuestModalOpen(true);
       return;
     }
     setOpen(true);
@@ -86,6 +85,7 @@ export default function CauseDetector({ zone, availabilityStatus = 'unknown' }) 
           }}
         />
       </Modal>
+      <GuestUpgradeModal open={guestModalOpen} onClose={() => setGuestModalOpen(false)} />
     </Card>
   );
 }
