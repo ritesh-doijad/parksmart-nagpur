@@ -2,9 +2,11 @@ import { useTranslation } from 'react-i18next';
 import { useZodForm } from '../../hooks/useZodForm';
 import { complaintSchema, COMPLAINT_CATEGORIES } from '../../utils/validation';
 import { submitComplaint } from '../../services/parkingService';
+import { useOffline } from '../../context/OfflineContext';
 import { SelectField, TextAreaField } from './FormField';
 import FormErrorSummary from './FormErrorSummary';
 import { Button } from '../common/ui';
+import { OfflineActionNotice } from '../common/Banners';
 import { useToast } from '../../context/ToastContext';
 
 /**
@@ -13,6 +15,7 @@ import { useToast } from '../../context/ToastContext';
  */
 export default function ComplaintForm({ zone = null, zones = [], defaultCategory = '', onDone }) {
   const { t } = useTranslation();
+  const { online } = useOffline();
   const toast = useToast();
   const form = useZodForm(complaintSchema, {
     defaultValues: { zoneId: zone?.id || '', category: defaultCategory, description: '' },
@@ -28,6 +31,7 @@ export default function ComplaintForm({ zone = null, zones = [], defaultCategory
 
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-4">
+      <OfflineActionNotice />
       <FormErrorSummary submitFailed={form.submitFailed} errorCount={form.errorCount} formError={form.formError} />
       {zone ? (
         <p className="rounded-xl bg-surface-bg px-3 py-2 text-sm text-ink-soft">{t('complaint.aboutLane', { name: zone.name })}</p>
@@ -50,7 +54,7 @@ export default function ComplaintForm({ zone = null, zones = [], defaultCategory
         options={COMPLAINT_CATEGORIES.map((c) => ({ value: c, label: t(`complaint.categories.${c}`) }))}
       />
       <TextAreaField form={form} name="description" label={t('complaint.descriptionLabel')} required rows={4} maxLength={1000} placeholder={t('complaint.descriptionPlaceholder')} />
-      <Button type="submit" className="w-full" loading={form.formState.isSubmitting}>
+      <Button type="submit" className="w-full" disabled={!online} loading={form.formState.isSubmitting}>
         {t('complaint.submit')}
       </Button>
     </form>

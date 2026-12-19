@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { Bike, Car, Send } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
+import { useOffline } from '../../context/OfflineContext';
 import { useToast } from '../../context/ToastContext';
 import { useZodForm } from '../../hooks/useZodForm';
 import { AREAS, parkingRequestSchema } from '../../utils/validation';
@@ -9,6 +10,7 @@ import { createParkingRequest } from '../../services/intelligenceService';
 import { RadioCardGroup, SelectField, TextAreaField, TextField } from '../../components/forms/FormField';
 import FormErrorSummary from '../../components/forms/FormErrorSummary';
 import { Button, Card, PageHeader } from '../../components/common/ui';
+import { OfflineActionNotice } from '../../components/common/Banners';
 
 function defaultArrivalValue() {
   const d = new Date(Date.now() + 15 * 60 * 1000);
@@ -20,6 +22,7 @@ function defaultArrivalValue() {
 export default function RequestParking({ createFn = createParkingRequest }) {
   const { t } = useTranslation();
   const { configured, profile } = useAuth();
+  const { online } = useOffline();
   const toast = useToast();
   const navigate = useNavigate();
 
@@ -51,6 +54,7 @@ export default function RequestParking({ createFn = createParkingRequest }) {
       ) : (
         <Card className="p-4 sm:p-6">
           <form onSubmit={onSubmit} noValidate className="space-y-4">
+            <OfflineActionNotice />
             <FormErrorSummary submitFailed={form.submitFailed} errorCount={form.errorCount} formError={form.formError} />
             <SelectField
               form={form}
@@ -111,7 +115,7 @@ export default function RequestParking({ createFn = createParkingRequest }) {
               placeholder={t('requests.instructionsPlaceholder')}
             />
             <p className="text-xs text-ink-muted">{t('requests.offerDisclaimer')}</p>
-            <Button type="submit" size="lg" className="w-full" loading={form.formState.isSubmitting}>
+            <Button type="submit" size="lg" className="w-full" disabled={!online} loading={form.formState.isSubmitting}>
               {t('requests.submit')}
             </Button>
           </form>

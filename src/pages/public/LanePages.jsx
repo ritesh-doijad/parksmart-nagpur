@@ -2,39 +2,46 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { QrCode } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { fetchZone, fetchZoneStatus, resolveQrToken } from '../../services/parkingService';
+import { fetchZone, fetchZoneStatus, resolveQrWithMeta } from '../../services/parkingService';
 import { scoreZone } from '../../utils/recommend';
 import { useNow } from '../../hooks/useAsync';
+import { useOffline } from '../../context/OfflineContext';
 import ZoneDetail from '../../components/parking/ZoneDetail';
 import { Badge, Card, ErrorState, Spinner } from '../../components/common/ui';
 import { errorMessageKey } from '../../utils/errorHandler';
+import { formatDateTime } from '../../utils/format';
 import { QR_TOKEN_PATTERN } from '../../utils/url';
 import { useAuth } from '../../context/AuthContext';
 
 const QR_SESSION_KEY = 'parksmart.qr';
 
 /** QR token is kept only in this tab's memory/sessionStorage for check-in. */
-function readQrForZone(zoneId) {
+function readQrMetaForZone(zoneId) {
   try {
     const raw = JSON.parse(sessionStorage.getItem(QR_SESSION_KEY) || 'null');
-    if (raw && raw.zoneId === zoneId && QR_TOKEN_PATTERN.test(raw.token) && Date.now() - raw.at < 30 * 60 * 1000) return raw.token;
+    if (raw && raw.zoneId === zoneId && QR_TOKEN_PATTERN.test(raw.token) && Date.now() - raw.at < 30 * 60 * 1000) {
+      return { token: raw.token, offlineCached: Boolean(raw.offlineCached), cachedAt: raw.cachedAt || null };
+    }
   } catch {
     /* ignore */
   }
-  return null;
+  return { token: null, offlineCached: false, cachedAt: null };
 }
 
 /** Public lane status page (/lane/:id) - the page a lane QR code leads to. */
 export function LanePage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { id } = useParams();
   const { profile } = useAuth();
+  const { online, statusesLastSync, zonesLastSync } = useOffline();
   const now = useNow(30000);
   const [zone, setZone] = useState(null);
   const [status, setStatus] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
-  const qrToken = readQrForZone(id);
+  const qrMeta = readQrMetaForZone(id);
+  const qrToken = qrMeta.token;
+  const lastSync = statusesLastSync || zonesLastSync;
 
   const load = async () => {
     setLoading(true);
@@ -53,7 +60,7 @@ export function LanePage() {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, online]);
 
   const vehicle = profile?.preferred_vehicle || '2w';
   const item = useMemo(() => (zone ? scoreZone(zone, { vehicle, status, now }) : null), [zone, vehicle, status, now]);
@@ -61,9 +68,20 @@ export function LanePage() {
   return (
     <div className="mx-auto max-w-2xl px-4 py-5">
       {qrToken ? (
-        <Badge tone="brand" icon={QrCode} className="mb-3">
-          {t('qr.scannedBadge')}
-        </Badge>
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <Badge tone="brand" icon={QrCode}>
+            {t('qr.scannedBadge')}
+          </Badge>
+          {qrMeta.offlineCached ? (
+            <Badge tone="warn">
+              {t('offline.qrCachedBadge')}
+              {qrMeta.cachedAt ? ` · ${formatDateTime(qrMeta.cachedAt, i18n.language)}` : ''}
+            </Badge>
+          ) : null}
+        </div>
+      ) : null}
+      {!online && lastSync ? (
+        <p className="mb-3 text-xs font-medium text-ink-muted">{t('offline.cachedUpdated', { time: formatDateTime(lastSync, i18n.language) })}</p>
       ) : null}
       {loading ? <Spinner /> : null}
       {error ? (
@@ -90,11 +108,11 @@ export function QrResolvePage() {
 
   useEffect(() => {
     let active = true;
-    resolveQrToken(token)
-      .then((zoneId) => {
+    resolveQrWithMeta(token)
+      .then(({ zoneId, offlineCached, cachedAt }) => {
         if (!active) return;
         try {
-          sessionStorage.setItem(QR_SESSION_KEY, JSON.stringify({ zoneId, token, at: Date.now() }));
+          sessionStorage.setItem(QR_SESSION_KEY, JSON.stringify({ zoneId, token, offlineCached, cachedAt, at: Date.now() }));
         } catch {
           /* ignore */
         }

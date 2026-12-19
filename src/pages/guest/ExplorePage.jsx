@@ -1,13 +1,15 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Crosshair, List, Map as MapIcon, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { Clock3, Crosshair, Download, List, Map as MapIcon, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useZones } from '../../hooks/useZones';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useNow } from '../../hooks/useAsync';
 import { useIsDesktop } from '../../hooks/useMediaQuery';
 import { useAuth } from '../../context/AuthContext';
+import { useOffline } from '../../context/OfflineContext';
 import { rankZones } from '../../utils/recommend';
+import { formatDateTime } from '../../utils/format';
 import ZoneCard from '../../components/parking/ZoneCard';
 import ZoneDetail from '../../components/parking/ZoneDetail';
 import BottomSheet from '../../components/parking/BottomSheet';
@@ -48,12 +50,13 @@ function WelcomeModal() {
 }
 
 export default function ExplorePage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user, profile } = useAuth();
+  const { online, tilesCachedCount, downloadingTiles, downloadNagpurMap } = useOffline();
   const isDesktop = useIsDesktop();
   const now = useNow(30000);
   const [params, setParams] = useSearchParams();
-  const { zones, statusById, loading, error, reload, refreshStatus, realtime } = useZones();
+  const { zones, statusById, loading, error, reload, refreshStatus, realtime, lastUpdatedAt, fromCache } = useZones();
   const geo = useGeolocation();
   const manualVehicleRef = useRef(false);
   const prevUserIdRef = useRef(user?.id ?? null);
@@ -229,6 +232,31 @@ export default function ExplorePage() {
         <input type="checkbox" className="h-5 w-5 accent-brand-teal" checked={filters.legalNow} onChange={(e) => setFilters((f) => ({ ...f, legalNow: e.target.checked }))} />
         {t('map.filters.legalNow')}
       </label>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
+        <span className="inline-flex items-center gap-1">
+          <Clock3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          {lastUpdatedAt
+            ? t(fromCache ? 'offline.cachedUpdated' : 'offline.lastUpdated', { time: formatDateTime(lastUpdatedAt, i18n.language) })
+            : t('common.loading')}
+        </span>
+        {online ? (
+          <button
+            type="button"
+            disabled={downloadingTiles}
+            onClick={downloadNagpurMap}
+            className="inline-flex items-center gap-1 font-semibold text-brand hover:underline disabled:opacity-60"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            {downloadingTiles
+              ? t('offline.savingMap')
+              : tilesCachedCount > 0
+                ? t('offline.mapSavedCount', { count: tilesCachedCount })
+                : t('offline.saveMap')}
+          </button>
+        ) : tilesCachedCount > 0 ? (
+          <span className="font-semibold text-brand">{t('offline.mapSavedCount', { count: tilesCachedCount })}</span>
+        ) : null}
+      </div>
     </div>
   );
 

@@ -2,6 +2,13 @@ import { supabase, PHOTO_BUCKET } from './supabaseClient';
 import { callRpc, runQuery, requireClient } from './api';
 import { AppError, normalizeError } from '../utils/errorHandler';
 import { sniffImageType, validateImageFile, ALLOWED_IMAGE_TYPES } from '../utils/validation';
+import { getUserCache, saveUserCache } from '../offline/db';
+
+function isOfflineLike(err) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  const code = normalizeError(err).code;
+  return code === 'offline' || code === 'network' || code === 'timeout';
+}
 
 /**
  * Uploads new photos into the caller's own folder with random UUID names.
@@ -107,9 +114,23 @@ export function withdrawSubmission(id) {
   return callRpc('withdraw_submission', { p_id: id });
 }
 
-export async function fetchContributorQrZones() {
-  const res = await callRpc('contributor_qr_overview');
-  return res.zones || [];
+export async function fetchContributorQrZones(userId = null) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false && userId) {
+    const cached = await getUserCache(userId, 'contributor_qr_zones');
+    if (cached) return cached.data;
+  }
+  try {
+    const res = await callRpc('contributor_qr_overview');
+    const zones = res.zones || [];
+    if (userId) saveUserCache(userId, 'contributor_qr_zones', zones).catch(() => {});
+    return zones;
+  } catch (err) {
+    if (userId && isOfflineLike(err)) {
+      const cached = await getUserCache(userId, 'contributor_qr_zones');
+      if (cached) return cached.data;
+    }
+    throw err;
+  }
 }
 
 export function generateContributorQr(zoneId) {
@@ -118,13 +139,27 @@ export function generateContributorQr(zoneId) {
 
 export async function fetchMySubmissions(userId) {
   const client = requireClient();
-  return runQuery(
-    client
-      .from('zone_submissions')
-      .select('id,lane_name,area,latitude,longitude,capacity_2w,capacity_4w,restrictions,road_notes,observations,photo_paths,status,rejection_reason,info_request,contributor_response,approved_zone_id,is_demo,created_at,updated_at')
-      .eq('contributor_id', userId)
-      .order('created_at', { ascending: false }),
-  );
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    const cached = await getUserCache(userId, 'submissions');
+    if (cached) return cached.data;
+  }
+  try {
+    const data = await runQuery(
+      client
+        .from('zone_submissions')
+        .select('id,lane_name,area,latitude,longitude,capacity_2w,capacity_4w,restrictions,road_notes,observations,photo_paths,status,rejection_reason,info_request,contributor_response,approved_zone_id,is_demo,created_at,updated_at')
+        .eq('contributor_id', userId)
+        .order('created_at', { ascending: false }),
+    );
+    saveUserCache(userId, 'submissions', data || []).catch(() => {});
+    return data;
+  } catch (err) {
+    if (isOfflineLike(err)) {
+      const cached = await getUserCache(userId, 'submissions');
+      if (cached) return cached.data;
+    }
+    throw err;
+  }
 }
 
 export async function fetchSubmission(id) {
@@ -142,9 +177,23 @@ export async function fetchSubmission(id) {
 
 /* ---------------- partner ---------------- */
 
-export async function fetchMyPartnerZones() {
-  const res = await callRpc('get_my_partner_zones');
-  return (res.zones || []).map((z) => ({ ...z, latitude: Number(z.latitude), longitude: Number(z.longitude) }));
+export async function fetchMyPartnerZones(userId = null) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false && userId) {
+    const cached = await getUserCache(userId, 'partner_zones');
+    if (cached) return cached.data;
+  }
+  try {
+    const res = await callRpc('get_my_partner_zones');
+    const zones = (res.zones || []).map((z) => ({ ...z, latitude: Number(z.latitude), longitude: Number(z.longitude) }));
+    if (userId) saveUserCache(userId, 'partner_zones', zones).catch(() => {});
+    return zones;
+  } catch (err) {
+    if (userId && isOfflineLike(err)) {
+      const cached = await getUserCache(userId, 'partner_zones');
+      if (cached) return cached.data;
+    }
+    throw err;
+  }
 }
 
 export function submitPartnerClaim(values) {

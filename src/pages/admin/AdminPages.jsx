@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Flame, Handshake, MapPinned, MessageSquareWarning, Pencil, ScrollText, Search, ShieldOff, UserCog, Users, UserX, UserCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAsync } from '../../hooks/useAsync';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus';
+import { OfflineActionNotice } from '../../components/common/Banners';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import {
@@ -39,6 +41,7 @@ const HeatmapMap = lazy(() => import('./HeatmapMap'));
 export function LaneManagementPage() {
   const { t } = useTranslation();
   const toast = useToast();
+  const online = useOnlineStatus();
   const [query, setQuery] = useState('');
   const [revoking, setRevoking] = useState(null);
   const { data, loading, error, reload } = useAsync(() => fetchAllZones(), []);
@@ -104,7 +107,7 @@ export function LaneManagementPage() {
                 {t('common.edit')}
               </Link>
               {z.partner_id ? (
-                <Button variant="dangerOutline" size="sm" icon={ShieldOff} onClick={() => setRevoking(z)}>
+                <Button variant="dangerOutline" size="sm" icon={ShieldOff} disabled={!online} onClick={() => setRevoking(z)}>
                   {t('admin.lanes.revokePartner')}
                 </Button>
               ) : null}
@@ -132,25 +135,30 @@ export function ZoneEditPage() {
   const { t } = useTranslation();
   const { id } = useParams();
   const toast = useToast();
+  const online = useOnlineStatus();
   const navigate = useNavigate();
   const { data, loading, error, reload } = useAsync(() => fetchAllZones(), []);
   const zone = (data || []).find((z) => z.id === id);
   return (
     <div className="max-w-2xl">
       <PageHeader icon={Pencil} title={zone ? zone.name : t('admin.lanes.edit')} subtitle={t('admin.lanes.editSubtitle')} />
+      {!online ? <OfflineActionNotice messageKey="offline.adminUnavailable" className="mb-4" /> : null}
       {loading ? <Spinner /> : null}
       {error ? <ErrorState error={error} onRetry={reload} /> : null}
       {data && !zone ? <EmptyState title={t('errors.notFound')} /> : null}
       {zone ? (
         <Card className="p-4 sm:p-6">
-          <ZoneEditForm
-            zone={zone}
-            onSave={async (values) => {
-              await updateZone(zone.id, values);
-              toast.success('admin.lanes.saved');
-              navigate('/admin/lanes');
-            }}
-          />
+          <fieldset disabled={!online}>
+            <ZoneEditForm
+              zone={zone}
+              onSave={async (values) => {
+                if (!online) return;
+                await updateZone(zone.id, values);
+                toast.success('admin.lanes.saved');
+                navigate('/admin/lanes');
+              }}
+            />
+          </fieldset>
         </Card>
       ) : null}
     </div>
@@ -162,12 +170,14 @@ export function ZoneEditPage() {
 export function AdminComplaintsPage() {
   const { t, i18n } = useTranslation();
   const toast = useToast();
+  const online = useOnlineStatus();
   const [status, setStatus] = useState('open');
   const [active, setActive] = useState(null);
   const { data, loading, error, reload } = useAsync(() => fetchComplaints(status === 'all' ? null : status), [status]);
   return (
     <div>
       <PageHeader icon={MessageSquareWarning} title={t('admin.complaints.title')} subtitle={t('admin.complaints.subtitle')} />
+      {!online ? <OfflineActionNotice messageKey="offline.adminUnavailable" className="mb-4" /> : null}
       <div className="mb-4 overflow-x-auto">
         <Segmented
           size="sm"
@@ -197,7 +207,7 @@ export function AdminComplaintsPage() {
               <p className="mt-2 break-words text-sm text-ink-soft">{c.description}</p>
               {c.resolution_note ? <p className="mt-2 rounded-lg bg-surface-bg px-3 py-2 text-sm">{c.resolution_note}</p> : null}
               {c.status === 'open' || c.status === 'in_review' ? (
-                <Button size="sm" variant="outline" className="mt-3" onClick={() => setActive(c)}>
+                <Button size="sm" variant="outline" className="mt-3" disabled={!online} onClick={() => setActive(c)}>
                   {t('admin.complaints.update')}
                 </Button>
               ) : null}
@@ -228,6 +238,7 @@ export function UsersPage() {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const toast = useToast();
+  const online = useOnlineStatus();
   const [search, setSearch] = useState('');
   const [role, setRole] = useState('');
   const [applied, setApplied] = useState({ search: '', role: '' });
@@ -238,6 +249,7 @@ export function UsersPage() {
   return (
     <div>
       <PageHeader icon={Users} title={t('admin.users.title')} subtitle={t('admin.users.subtitle')} />
+      {!online ? <OfflineActionNotice messageKey="offline.adminUnavailable" className="mb-4" /> : null}
       <form
         className="mb-4 flex flex-col gap-2 sm:flex-row"
         onSubmit={(e) => {
@@ -301,10 +313,10 @@ export function UsersPage() {
               <span className="text-xs text-ink-muted">{t('admin.users.you')}</span>
             ) : (
               <span className="flex flex-wrap justify-end gap-2">
-                <Button size="sm" variant="outline" icon={UserCog} onClick={() => setRoleTarget(u)}>
+                <Button size="sm" variant="outline" icon={UserCog} disabled={!online} onClick={() => setRoleTarget(u)}>
                   {t('admin.users.changeRole')}
                 </Button>
-                <Button size="sm" variant={u.is_disabled ? 'outline' : 'dangerOutline'} icon={u.is_disabled ? UserCheck : UserX} onClick={() => setDisableTarget(u)}>
+                <Button size="sm" variant={u.is_disabled ? 'outline' : 'dangerOutline'} icon={u.is_disabled ? UserCheck : UserX} disabled={!online} onClick={() => setDisableTarget(u)}>
                   {u.is_disabled ? t('admin.users.enable') : t('admin.users.disable')}
                 </Button>
               </span>
@@ -348,12 +360,14 @@ export function UsersPage() {
 export function PartnersPage() {
   const { t, i18n } = useTranslation();
   const toast = useToast();
+  const online = useOnlineStatus();
   const [status, setStatus] = useState('pending');
   const [active, setActive] = useState(null);
   const { data, loading, error, reload } = useAsync(() => fetchClaims(status === 'all' ? null : status), [status]);
   return (
     <div>
       <PageHeader icon={Handshake} title={t('admin.claims.title')} subtitle={t('admin.claims.subtitle')} />
+      {!online ? <OfflineActionNotice messageKey="offline.adminUnavailable" className="mb-4" /> : null}
       <div className="mb-4 overflow-x-auto">
         <Segmented
           size="sm"
@@ -390,7 +404,7 @@ export function PartnersPage() {
           ]}
           actions={(c) =>
             c.status === 'pending' ? (
-              <Button size="sm" onClick={() => setActive(c)}>
+              <Button size="sm" disabled={!online} onClick={() => setActive(c)}>
                 {t('admin.claims.decide')}
               </Button>
             ) : null

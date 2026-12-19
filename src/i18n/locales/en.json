@@ -1245,5 +1245,48 @@
       "yes": "Yes",
       "no": "No"
     }
+  },
+  "offline": {
+    "queueTitle": "Pending offline actions",
+    "queueSubtitle": "Saved locally on this device and synced automatically when internet returns.",
+    "queueEmpty": "All offline actions have been synced.",
+    "expiredQueued": "Queued availability report expired (older than 30 minutes) before sync.",
+    "statusConflict": "Needs review",
+    "statusPending": "Queued",
+    "discard": "Discard",
+    "syncNow": "Sync now",
+    "lastUpdated": "Last updated {{time}}",
+    "cachedUpdated": "Cached data · updated {{time}}",
+    "syncingNow": "Syncing pending changes...",
+    "conflictCount": "{{count}} action(s) could not sync automatically.",
+    "pendingCount": "{{count}} change(s) waiting to sync.",
+    "viewQueue": "Queue ({{count}})",
+    "serverRequired": "This action requires an active internet connection.",
+    "statusOnline": "Online",
+    "statusOffline": "Offline mode",
+    "badgeOffline": "Offline",
+    "badgeOnline": "Online",
+    "badgeSyncing": "Syncing...",
+    "badgePending": "Pending ({{count}})",
+    "savingMap": "Caching map...",
+    "saveMap": "Save map offline",
+    "mapSavedCount": "{{count}} map tiles cached",
+    "mapSavedToast": "Nagpur map tiles saved for offline browsing.",
+    "favQueuedToast": "Favourite updated offline and queued to sync.",
+    "cachedNotice": "Showing cached parking details. Availability older than 30 minutes is marked unknown offline.",
+    "reportQueuedToast": "Report saved offline. It will sync automatically when you reconnect.",
+    "reportQueueHint": "Offline: your report will be queued locally and synced automatically within 30 minutes when online.",
+    "saveReportOffline": "Save report offline",
+    "qrCachedBadge": "Offline QR cache",
+    "checkInUnavailable": "Check-in and check-out require a live internet connection.",
+    "submissionUnavailable": "Submitting or editing lanes requires an internet connection.",
+    "adminUnavailable": "Admin verification, approvals, and system changes require a live internet connection.",
+    "syncedToast": "Synced {{count}} offline change(s).",
+    "syncConflictToast": "Some queued offline changes expired or had a conflict. Review the sync queue."
+  },
+  "pwa": {
+    "updateReady": "A newer version of ParkSmart Nagpur is ready.",
+    "updateAction": "Update now",
+    "install": "Install app"
   }
 }

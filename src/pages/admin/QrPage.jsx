@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Printer, QrCode, ShieldOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAsync } from '../../hooks/useAsync';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus';
+import { OfflineActionNotice } from '../../components/common/Banners';
 import { useToast } from '../../context/ToastContext';
 import { fetchQrOverview, generateQrCodes, revokeQr } from '../../services/adminService';
 import { Badge, Button, Card, EmptyState, ErrorState, Modal, PageHeader, ResponsiveTable, SkeletonList } from '../../components/common/ui';
@@ -14,6 +16,7 @@ export { QrSticker };
 export default function QrPage() {
   const { t, i18n } = useTranslation();
   const toast = useToast();
+  const online = useOnlineStatus();
   const { data, loading, error, reload } = useAsync(() => fetchQrOverview(), []);
   const [batch, setBatch] = useState(null); // { codes, settings }
   const [revoking, setRevoking] = useState(null);
@@ -24,6 +27,7 @@ export default function QrPage() {
     <div>
       <div className="no-print">
         <PageHeader icon={QrCode} title={t('qr.title')} subtitle={t('qr.subtitle')} />
+        {!online ? <OfflineActionNotice messageKey="offline.adminUnavailable" className="mb-4" /> : null}
         {loading ? <SkeletonList rows={2} /> : null}
         {error ? <ErrorState error={error} onRetry={reload} /> : null}
         {data && zones.length === 0 ? <EmptyState icon={QrCode} title={t('qr.noLanes')} /> : null}
@@ -31,15 +35,18 @@ export default function QrPage() {
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <Card className="p-4 sm:p-5">
               <h2 className="mb-3 font-bold text-brand-deep">{t('qr.settingsTitle')}</h2>
-              <QrSettingsForm
-                zones={zones}
-                onGenerate={async (settings) => {
-                  const codes = await generateQrCodes(settings.zoneIds);
-                  setBatch({ codes, settings });
-                  toast.success('qr.generated');
-                  reload();
-                }}
-              />
+              <fieldset disabled={!online}>
+                <QrSettingsForm
+                  zones={zones}
+                  onGenerate={async (settings) => {
+                    if (!online) return;
+                    const codes = await generateQrCodes(settings.zoneIds);
+                    setBatch({ codes, settings });
+                    toast.success('qr.generated');
+                    reload();
+                  }}
+                />
+              </fieldset>
             </Card>
             <div>
               <h2 className="mb-2 font-bold text-brand-deep">{t('qr.statusTitle')}</h2>
@@ -55,7 +62,7 @@ export default function QrPage() {
                 ]}
                 actions={(z) =>
                   z.qr_active ? (
-                    <Button variant="dangerOutline" size="sm" icon={ShieldOff} onClick={() => setRevoking(z)}>
+                    <Button variant="dangerOutline" size="sm" icon={ShieldOff} disabled={!online} onClick={() => setRevoking(z)}>
                       {t('qr.revoke')}
                     </Button>
                   ) : null

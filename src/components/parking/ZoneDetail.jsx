@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, Bike, Car, Clock3, Flag, Heart, LogIn, MapPin, Navigation, ParkingSquare, Share2, ShieldAlert, Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
+import { useOffline } from '../../context/OfflineContext';
 import { useToast } from '../../context/ToastContext';
 import { AvailabilityBadge, LegalBadge, PartnerBadge, TrustBreakdown, VerifiedBadge } from './Badges';
 import { Explanation } from './ZoneCard';
-import { Button, Card, DemoBadge, Modal } from '../common/ui';
+import { Badge, Button, Card, DemoBadge, Modal } from '../common/ui';
 import GuestUpgradeModal from '../common/GuestUpgradeModal';
 import ParkingReportForm from '../forms/ParkingReportForm';
 import ComplaintForm from '../forms/ComplaintForm';
@@ -17,7 +18,7 @@ import { buildDirectionsUrl } from '../../utils/url';
 import { formatDistance } from '../../utils/distance';
 import { formatTime12 } from '../../utils/legal';
 import { can } from '../../utils/permissions';
-import { addFavourite, fetchFavourites, fetchMyRecentReports, removeFavourite } from '../../services/parkingService';
+import { fetchFavourites, fetchMyRecentReports, toggleFavouriteOfflineAware } from '../../services/parkingService';
 import { signedPhotoUrls } from '../../services/contributorService';
 import { checkReportAllowed } from '../../utils/antiSpam';
 import { errorMessageKey, logError } from '../../utils/errorHandler';
@@ -55,6 +56,7 @@ export default function ZoneDetail({ item, onBack, vehicle = '2w', onChanged, st
   const Heading = standalone ? 'h1' : 'h2';
   const { t } = useTranslation();
   const { user, role } = useAuth();
+  const { online, hasPendingReportForZone, refreshQueue } = useOffline();
   const toast = useToast();
   const { zone } = item;
   const [modal, setModal] = useState(null);
@@ -86,10 +88,17 @@ export default function ZoneDetail({ item, onBack, vehicle = '2w', onChanged, st
     if (!signedIn) return requireLogin();
     setFavBusy(true);
     try {
-      if (favourite) await removeFavourite(user.id, zone.id);
-      else await addFavourite(user.id, zone.id);
-      setFavourite(!favourite);
-      toast.success(favourite ? 'fav.removed' : 'fav.added');
+      const nextFavourite = !favourite;
+      const res = await toggleFavouriteOfflineAware({
+        userId: user.id,
+        zoneId: zone.id,
+        zoneName: zone.name,
+        nextFavourite,
+      });
+      setFavourite(nextFavourite);
+      await refreshQueue();
+      if (res?.queued) toast.success('offline.favQueuedToast');
+      else toast.success(nextFavourite ? 'fav.added' : 'fav.removed');
     } catch (err) {
       toast.error(errorMessageKey(err));
     } finally {
@@ -181,14 +190,16 @@ export default function ZoneDetail({ item, onBack, vehicle = '2w', onChanged, st
             <ParkingSquare className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{t('zone.availability')}</span>
           </p>
-          <div className="mt-2.5 min-w-0">
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 min-w-0">
             <AvailabilityBadge availability={item.availability} />
+            {hasPendingReportForZone(zone.id) ? <Badge tone="warn">{t('offline.statusPending')}</Badge> : null}
           </div>
           <p className="mt-2.5 text-sm leading-snug text-ink-soft">
             {item.availability.status !== 'unknown'
               ? t('zone.reportedAgo', { count: Math.max(1, Math.round(item.availability.ageMinutes)) })
               : t('zone.availabilityNotConfirmed')}
           </p>
+          {!online ? <p className="mt-1 text-[11px] font-medium text-warn">{t('offline.cachedNotice')}</p> : null}
           <div className="ps-capacity-grid mt-auto pt-2.5 text-sm font-medium text-ink">
             <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
               <Bike className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />

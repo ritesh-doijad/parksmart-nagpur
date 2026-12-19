@@ -4,6 +4,7 @@ import { Bell, LogOut, MessageSquareWarning, ShieldCheck, Trash2, UserRound, His
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { Badge, Button, Card, Modal, PageHeader } from '../../components/common/ui';
 import { ProfileForm, DeleteAccountForm } from '../../components/forms/ProfileForms';
 import LanguageSelector from '../../components/common/LanguageSelector';
@@ -14,6 +15,7 @@ export default function ProfilePage() {
   const { t, i18n } = useTranslation();
   const { user, profile, role, signOut, refreshProfile } = useAuth();
   const toast = useToast();
+  const online = useOnlineStatus();
   const navigate = useNavigate();
   const [deleteOpen, setDeleteOpen] = useState(false);
 
@@ -85,7 +87,7 @@ export default function ProfilePage() {
           <Card className="border-danger/25 p-4">
             <p className="font-semibold text-danger">{t('profile.deleteTitle')}</p>
             <p className="mt-1 text-sm text-ink-muted">{t('profile.deleteSummary')}</p>
-            <Button variant="dangerOutline" className="mt-3 w-full" icon={Trash2} onClick={() => setDeleteOpen(true)}>
+            <Button variant="dangerOutline" className="mt-3 w-full" icon={Trash2} disabled={!online} onClick={() => setDeleteOpen(true)}>
               {t('profile.deleteButton')}
             </Button>
           </Card>

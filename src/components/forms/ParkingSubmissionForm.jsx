@@ -4,11 +4,13 @@ import { AlertTriangle } from 'lucide-react';
 import { useZodForm } from '../../hooks/useZodForm';
 import { submissionSchema, makeEditSubmissionSchema, AREAS } from '../../utils/validation';
 import { createSubmission, updateSubmission } from '../../services/contributorService';
+import { useOffline } from '../../context/OfflineContext';
 import { TextField, SelectField, TextAreaField } from './FormField';
 import FormErrorSummary from './FormErrorSummary';
 import PhotoUploadField from './PhotoUploadField';
 import MapPicker from '../map/MapPicker';
 import { Button, Card } from '../common/ui';
+import { OfflineActionNotice } from '../common/Banners';
 
 /** Database field names -> form field names (server-side errors shown inline). */
 const FIELD_MAP = {
@@ -62,6 +64,7 @@ function toDefaults(submission) {
  */
 export default function ParkingSubmissionForm({ userId, submission = null, onSaved, updateFn = updateSubmission, createFn = createSubmission }) {
   const { t } = useTranslation();
+  const { online } = useOffline();
   const editing = Boolean(submission);
   const needsInfo = submission?.status === 'needs_info';
   const schema = useMemo(() => (editing ? makeEditSubmissionSchema({ needsInfo }) : submissionSchema), [editing, needsInfo]);
@@ -102,6 +105,7 @@ export default function ParkingSubmissionForm({ userId, submission = null, onSav
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-5">
       <FormErrorSummary submitFailed={form.submitFailed} errorCount={form.errorCount} formError={form.formError} />
+      <OfflineActionNotice messageKey="offline.submissionUnavailable" />
 
       <div className="flex gap-2 rounded-xl border border-warn/25 bg-warn-soft/70 px-3 py-2.5 text-sm text-ink">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" aria-hidden="true" />
@@ -145,7 +149,7 @@ export default function ParkingSubmissionForm({ userId, submission = null, onSav
       </div>
 
       <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 -mx-1 rounded-2xl bg-white/95 p-1.5 shadow-sm backdrop-blur lg:static lg:bg-transparent lg:shadow-none">
-        <Button type="submit" size="lg" className="w-full" loading={form.formState.isSubmitting}>
+        <Button type="submit" size="lg" className="w-full" disabled={!online} loading={form.formState.isSubmitting}>
           {editing ? t('submission.resubmit') : t('submission.submit')}
         </Button>
       </div>

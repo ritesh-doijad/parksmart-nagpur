@@ -1,6 +1,7 @@
 import { BrowserRouter } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
+import { OfflineProvider } from './context/OfflineContext';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import AppRoutes from './routes/AppRoutes';
 
@@ -10,7 +11,9 @@ export default function App() {
       <BrowserRouter>
         <AuthProvider>
           <ToastProvider>
-            <AppRoutes />
+            <OfflineProvider>
+              <AppRoutes />
+            </OfflineProvider>
           </ToastProvider>
         </AuthProvider>
       </BrowserRouter>

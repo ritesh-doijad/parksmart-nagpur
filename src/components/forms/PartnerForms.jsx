@@ -3,16 +3,20 @@ import { useTranslation } from 'react-i18next';
 import { useZodForm } from '../../hooks/useZodForm';
 import { partnerClaimSchema, partnerConfirmSchema, closureSchema, RELATIONSHIPS } from '../../utils/validation';
 import { submitPartnerClaim, setZoneClosure } from '../../services/contributorService';
-import { reportAvailability } from '../../services/parkingService';
+import { submitAvailabilityReport } from '../../services/parkingService';
+import { useAuth } from '../../context/AuthContext';
+import { useOffline } from '../../context/OfflineContext';
 import { errorMessageKey } from '../../utils/errorHandler';
 import { TextField, SelectField, TextAreaField, CheckboxField } from './FormField';
 import FormErrorSummary from './FormErrorSummary';
 import { Button } from '../common/ui';
+import { OfflineActionNotice } from '../common/Banners';
 import { useToast } from '../../context/ToastContext';
 import { fromKolkataLocalInput, toKolkataLocalInput } from '../../utils/format';
 
 export function PartnerClaimForm({ zones, defaultZoneId = '', onDone }) {
   const { t } = useTranslation();
+  const { online } = useOffline();
   const toast = useToast();
   const form = useZodForm(partnerClaimSchema, {
     defaultValues: { zoneId: defaultZoneId, shopName: '', contactPhone: '', relationship: '', message: '', confirm: false },
@@ -25,6 +29,7 @@ export function PartnerClaimForm({ zones, defaultZoneId = '', onDone }) {
   });
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-4">
+      <OfflineActionNotice />
       <FormErrorSummary submitFailed={form.submitFailed} errorCount={form.errorCount} formError={form.formError} />
       <SelectField
         form={form}
@@ -46,21 +51,30 @@ export function PartnerClaimForm({ zones, defaultZoneId = '', onDone }) {
       />
       <TextAreaField form={form} name="message" label={t('claim.message')} optional rows={3} maxLength={500} />
       <CheckboxField form={form} name="confirm" label={t('claim.confirm')} />
-      <Button type="submit" className="w-full" size="lg" loading={form.formState.isSubmitting}>
+      <Button type="submit" className="w-full" size="lg" disabled={!online} loading={form.formState.isSubmitting}>
         {t('claim.submit')}
       </Button>
     </form>
   );
 }
 
-/** One-tap availability confirmation for an assigned lane (source = partner). */
+/** One-tap availability confirmation for an assigned lane (queues offline when disconnected). */
 export function PartnerConfirmForm({ zone, onDone }) {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const { online, refreshQueue } = useOffline();
   const toast = useToast();
   const form = useZodForm(partnerConfirmSchema, { defaultValues: { status: '' } });
   const submitStatus = form.submit(async ({ status }) => {
-    await reportAvailability(zone.id, status, '');
-    toast.success('partner.confirmed');
+    const res = await submitAvailabilityReport({
+      zoneId: zone.id,
+      status,
+      note: '',
+      userId: user?.id || null,
+      zoneName: zone.name,
+    });
+    await refreshQueue();
+    toast.success(res?.queued ? 'offline.reportQueuedToast' : 'partner.confirmed');
     form.reset({ status: '' });
     onDone?.();
   });
@@ -89,6 +103,7 @@ export function PartnerConfirmForm({ zone, onDone }) {
           </button>
         ))}
       </div>
+      {!online ? <p className="text-xs text-ink-muted">{t('offline.reportQueueHint')}</p> : null}
       {form.formState.errors.status ? <p className="text-[13px] font-medium text-danger">{t(form.formState.errors.status.message)}</p> : null}
     </form>
   );
@@ -96,6 +111,7 @@ export function PartnerConfirmForm({ zone, onDone }) {
 
 export function ClosureForm({ zone, onDone }) {
   const { t } = useTranslation();
+  const { online } = useOffline();
   const toast = useToast();
   const form = useZodForm(closureSchema, {
     defaultValues: { closedUntil: toKolkataLocalInput(new Date(Date.now() + 4 * 3600 * 1000)), reason: '' },
@@ -108,10 +124,11 @@ export function ClosureForm({ zone, onDone }) {
   });
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-4">
+      <OfflineActionNotice />
       <FormErrorSummary submitFailed={form.submitFailed} errorCount={form.errorCount} formError={form.formError} />
       <TextField form={form} name="closedUntil" type="datetime-local" label={t('partner.closedUntil')} required hint={t('partner.closedUntilHint')} />
       <TextAreaField form={form} name="reason" label={t('partner.closureReason')} required rows={2} maxLength={200} placeholder={t('partner.closureReasonPlaceholder')} />
-      <Button type="submit" variant="danger" className="w-full" loading={form.formState.isSubmitting}>
+      <Button type="submit" variant="danger" className="w-full" disabled={!online} loading={form.formState.isSubmitting}>
         {t('partner.reportClosure')}
       </Button>
     </form>
@@ -120,11 +137,12 @@ export function ClosureForm({ zone, onDone }) {
 
 export function ReopenButton({ zone, onDone }) {
   const { t } = useTranslation();
+  const { online } = useOffline();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const reopen = async () => {
-    if (busy) return;
+    if (busy || !online) return;
     setBusy(true);
     setError(null);
     try {
@@ -139,7 +157,7 @@ export function ReopenButton({ zone, onDone }) {
   };
   return (
     <div>
-      <Button variant="outline" size="sm" loading={busy} onClick={reopen}>
+      <Button variant="outline" size="sm" loading={busy} disabled={!online} onClick={reopen}>
         {t('partner.reopen')}
       </Button>
       {error ? <p className="mt-1 text-[13px] font-medium text-danger">{t(error)}</p> : null}

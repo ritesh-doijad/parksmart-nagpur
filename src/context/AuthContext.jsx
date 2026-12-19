@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
 import { fetchProfile, signOut as signOutService } from '../services/authService';
+import { clearUserOfflineData } from '../offline/db';
 import { setLanguage } from '../i18n';
 import { logError } from '../utils/errorHandler';
 
@@ -79,16 +80,18 @@ export function AuthProvider({ children }) {
   }, [loadProfile]);
 
   const signOut = useCallback(async (opts) => {
+    const uid = session?.user?.id;
     try {
       await signOutService(opts);
     } finally {
+      if (uid) clearUserOfflineData(uid, { includeQueue: false }).catch(() => {});
       profileSeqRef.current += 1;
       setSession(null);
       setProfile(null);
       setProfileError(null);
       setRecovery(false);
     }
-  }, []);
+  }, [session?.user?.id]);
 
   const value = useMemo(() => {
     const user = session?.user ?? null;

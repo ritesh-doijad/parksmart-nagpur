@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { LogIn, LogOut, ParkingCircle, TimerReset } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
+import { useOffline } from '../../context/OfflineContext';
 import { useToast } from '../../context/ToastContext';
 import { Button, Card, Segmented } from '../common/ui';
+import { OfflineActionNotice } from '../common/Banners';
 import GuestUpgradeModal from '../common/GuestUpgradeModal';
 import { checkIn, checkOut, fetchOpenSession } from '../../services/parkingService';
 import { errorMessageKey, logError } from '../../utils/errorHandler';
@@ -20,6 +22,7 @@ import { Bike, Car } from 'lucide-react';
 export default function CheckInPanel({ zone, item, vehicle: initialVehicle = '2w', qrToken = null }) {
   const { t } = useTranslation();
   const { user, role, profile } = useAuth();
+  const { online } = useOffline();
   const toast = useToast();
   const now = useNow(30000);
   const [open, setOpen] = useState(null);
@@ -106,9 +109,10 @@ export default function CheckInPanel({ zone, item, vehicle: initialVehicle = '2w
             <TimerReset className="h-4 w-4" aria-hidden="true" />
             {t('session.parkedFor', { duration: formatDuration(durationMinutes(open.checked_in_at, now)) })}
           </p>
-          <Button variant="danger" className="w-full" icon={LogOut} loading={busy} onClick={() => run(() => checkOut(), 'session.checkedOut')}>
+          <Button variant="danger" className="w-full" icon={LogOut} loading={busy} disabled={!online} onClick={() => run(() => checkOut(), 'session.checkedOut')}>
             {t('session.checkOut')}
           </Button>
+          <OfflineActionNotice messageKey="offline.checkInUnavailable" />
         </div>
       ) : openElsewhere ? (
         <p className="mt-2 text-sm text-warn">{t('session.openElsewhere', { name: open.parking_zones?.name || '' })}</p>
@@ -128,11 +132,12 @@ export default function CheckInPanel({ zone, item, vehicle: initialVehicle = '2w
             className="w-full"
             variant="teal"
             loading={busy}
-            disabled={!canCheckIn}
+            disabled={!canCheckIn || !online}
             onClick={() => run(() => checkIn({ zoneId: zone.id, vehicle, qrToken }), 'session.checkedIn')}
           >
             {qrToken ? t('session.checkInQr') : t('session.checkIn')}
           </Button>
+          {!online ? <OfflineActionNotice messageKey="offline.checkInUnavailable" /> : null}
           {!item.usable ? <p className="text-xs text-danger">{t('session.notLegalNow')}</p> : null}
           {item.usable && !canCheckIn ? <p className="text-xs text-danger">{t('errors.vehicleNotAllowed')}</p> : null}
         </div>

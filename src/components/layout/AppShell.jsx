@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown, Eye, LogOut } from 'lucide-react';
+import { ChevronDown, Download, Eye, LogOut, RefreshCw, Wifi, WifiOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
+import { useOffline } from '../../context/OfflineContext';
 import LanguageSelector from '../common/LanguageSelector';
 import NotificationBell from '../common/NotificationBell';
-import { ConfigBanner, OfflineBanner } from '../common/Banners';
+import { ConfigBanner, OfflineBanner, SyncQueueModal, UpdateBanner } from '../common/Banners';
 import VoiceAssistant from '../voice/VoiceAssistant';
 import { bottomNavFor, headerNavFor } from './navigation';
 import { cn } from '../../utils/format';
@@ -26,12 +27,14 @@ export function Logo({ compact = false }) {
 export default function AppShell() {
   const { t } = useTranslation();
   const { user, role, profile, signOut } = useAuth();
+  const { online, pendingCount, conflictCount, syncing, canInstall, promptInstall } = useOffline();
   const location = useLocation();
   const navigate = useNavigate();
   const guestNext = encodeURIComponent(location.pathname + location.search);
   const bottom = bottomNavFor(role);
   const links = headerNavFor(role);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
   const menuRef = useRef(null);
 
   useEffect(() => {
@@ -60,6 +63,7 @@ export default function AppShell() {
       >
         {t('common.skipToContent')}
       </a>
+      <UpdateBanner />
       <ConfigBanner />
       <OfflineBanner />
       <header style={{ zIndex: Z_INDEX.NAVBAR }} className="sticky top-0 border-b border-[#E5E9E7] bg-white/95 backdrop-blur">
@@ -84,7 +88,49 @@ export default function AppShell() {
               </NavLink>
             ))}
           </nav>
-          <div className="ml-auto flex items-center gap-3">
+          <div className="ml-auto flex items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => (pendingCount + conflictCount > 0 ? setQueueOpen(true) : undefined)}
+              aria-label={online ? t('offline.statusOnline') : t('offline.statusOffline')}
+              className={cn(
+                'hidden h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold sm:inline-flex',
+                !online
+                  ? 'border-warn/30 bg-warn-soft text-warn'
+                  : conflictCount > 0
+                    ? 'border-danger/30 bg-danger-soft text-danger'
+                    : pendingCount > 0 || syncing
+                      ? 'border-brand/25 bg-brand-mint text-brand-deep'
+                      : 'border-[#E5E9E7] bg-[#F6F8F7] text-[#5F6F69]',
+              )}
+            >
+              {syncing ? (
+                <RefreshCw className="h-3.5 w-3.5 animate-spin text-brand" aria-hidden="true" />
+              ) : online ? (
+                <Wifi className="h-3.5 w-3.5 text-ok" aria-hidden="true" />
+              ) : (
+                <WifiOff className="h-3.5 w-3.5 text-warn" aria-hidden="true" />
+              )}
+              <span>
+                {!online
+                  ? t('offline.badgeOffline')
+                  : syncing
+                    ? t('offline.badgeSyncing')
+                    : pendingCount + conflictCount > 0
+                      ? t('offline.badgePending', { count: pendingCount + conflictCount })
+                      : t('offline.badgeOnline')}
+              </span>
+            </button>
+            {canInstall ? (
+              <button
+                type="button"
+                onClick={promptInstall}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#0F5C4D]/25 bg-[#E6F4F0] px-2.5 text-xs font-semibold text-[#0F5C4D] hover:bg-[#d3ede6]"
+              >
+                <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden xs:inline">{t('pwa.install')}</span>
+              </button>
+            ) : null}
             <div className="flex h-10 items-center">
               <LanguageSelector />
             </div>
@@ -195,6 +241,7 @@ export default function AppShell() {
         </ul>
       </nav>
       <VoiceAssistant />
+      <SyncQueueModal open={queueOpen} onClose={() => setQueueOpen(false)} />
     </div>
   );
 }

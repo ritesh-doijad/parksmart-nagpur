@@ -3,6 +3,7 @@ import { AppError, normalizeError } from '../utils/errorHandler';
 import { publicSiteUrl } from '../utils/url';
 import { PUBLIC_SIGNUP_ROLES } from '../utils/permissions';
 import { PHOTO_BUCKET } from './supabaseClient';
+import { clearUserOfflineData, getUserCache, saveUserCache } from '../offline/db';
 
 export async function signIn(email, password) {
   const client = requireClient();
@@ -57,13 +58,28 @@ export async function updatePassword(password) {
 
 export async function fetchProfile(userId) {
   const client = requireClient();
-  return runQuery(
-    client
-      .from('profiles')
-      .select('id,full_name,phone,role,preferred_vehicle,preferred_language,is_disabled,created_at')
-      .eq('id', userId)
-      .maybeSingle(),
-  );
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    const cached = await getUserCache(userId, 'profile');
+    if (cached) return cached.data;
+  }
+  try {
+    const data = await runQuery(
+      client
+        .from('profiles')
+        .select('id,full_name,phone,role,preferred_vehicle,preferred_language,is_disabled,created_at')
+        .eq('id', userId)
+        .maybeSingle(),
+    );
+    if (data) saveUserCache(userId, 'profile', data).catch(() => {});
+    return data;
+  } catch (err) {
+    const code = normalizeError(err).code;
+    if (code === 'offline' || code === 'network' || code === 'timeout') {
+      const cached = await getUserCache(userId, 'profile');
+      if (cached) return cached.data;
+    }
+    throw err;
+  }
 }
 
 export async function updateProfile(userId, values) {
@@ -86,12 +102,15 @@ export async function updateProfile(userId, values) {
 /** Deletes unpublished photos, then the account (cascade), then signs out. */
 export async function deleteMyAccount() {
   const client = requireClient();
+  const { data: userData } = await client.auth.getUser().catch(() => ({ data: null }));
+  const uid = userData?.user?.id || null;
   const paths = await callRpc('my_deletable_photo_paths');
   if (Array.isArray(paths) && paths.length) {
     const { error } = await client.storage.from(PHOTO_BUCKET).remove(paths);
     if (error) throw new AppError('storage', { cause: error });
   }
   await callRpc('delete_my_account');
+  if (uid) await clearUserOfflineData(uid, { includeQueue: true }).catch(() => {});
   await client.auth.signOut({ scope: 'local' }).catch(() => {});
 }
 

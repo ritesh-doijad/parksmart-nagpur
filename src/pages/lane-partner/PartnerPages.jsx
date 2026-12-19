@@ -25,7 +25,7 @@ export function PartnerDashboardPage() {
   const [offerMsg, setOfferMsg] = useState('');
   const [offerBusy, setOfferBusy] = useState(false);
   const { data, loading, error, reload } = useAsync(async () => {
-    const zones = await fetchMyPartnerZones();
+    const zones = await fetchMyPartnerZones(user.id);
     const ids = zones.map((z) => z.id);
     const [status, reports, complaints, claims, openRequests] = await Promise.all([
       ids.length ? fetchZoneStatus(ids) : {},

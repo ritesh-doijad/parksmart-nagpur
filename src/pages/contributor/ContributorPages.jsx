@@ -8,6 +8,7 @@ import { useAsync } from '../../hooks/useAsync';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { fetchContributorQrZones, fetchMySubmissions, fetchSubmission, generateContributorQr, withdrawSubmission } from '../../services/contributorService';
 import { Badge, Button, Card, DemoBadge, EmptyState, ErrorState, Modal, PageHeader, SkeletonList, StatCard, StatusBadge } from '../../components/common/ui';
+import { OfflineActionNotice } from '../../components/common/Banners';
 import QrSticker, { generateQrDataUrl, qrFileName } from '../../components/parking/QrSticker';
 import ParkingSubmissionForm from '../../components/forms/ParkingSubmissionForm';
 import { formatDateTime } from '../../utils/format';
@@ -33,7 +34,7 @@ export function ContributorDashboardPage() {
     loading: qrLoading,
     error: qrError,
     reload: reloadQr,
-  } = useAsync(() => (configured ? fetchContributorQrZones() : Promise.resolve([])), [configured, user.id]);
+  } = useAsync(() => (configured ? fetchContributorQrZones(user.id) : Promise.resolve([])), [configured, user.id]);
   const [qrBusyId, setQrBusyId] = useState(null);
   const [activeQr, setActiveQr] = useState(null); // { zone_id, token, name, area }
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -277,7 +278,7 @@ export function ContributorDashboardPage() {
                         <Button size="sm" variant="outline" icon={Printer} onClick={() => handlePrintQr(z)}>
                           {t('qr.printSticker')}
                         </Button>
-                        <Button size="sm" variant="ghost" icon={RefreshCw} loading={qrBusyId === z.zone_id} onClick={() => handleGenerateQr(z, true)}>
+                        <Button size="sm" variant="ghost" icon={RefreshCw} disabled={!online} loading={qrBusyId === z.zone_id} onClick={() => handleGenerateQr(z, true)}>
                           {t('qr.regenerate')}
                         </Button>
                       </div>
@@ -286,7 +287,7 @@ export function ContributorDashboardPage() {
                     <>
                       <p className="text-xs text-ink-muted">{t('qr.revokedNote')}</p>
                       <div className="flex flex-wrap gap-2">
-                        <Button size="sm" icon={QrCode} loading={qrBusyId === z.zone_id} onClick={() => handleGenerateQr(z, false)}>
+                        <Button size="sm" icon={QrCode} disabled={!online} loading={qrBusyId === z.zone_id} onClick={() => handleGenerateQr(z, false)}>
                           {t('qr.generate')}
                         </Button>
                       </div>
@@ -354,6 +355,7 @@ export function SubmissionDetailPage() {
   const { id } = useParams();
   const { user } = useAuth();
   const toast = useToast();
+  const online = useOnlineStatus();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const { data, loading, error, reload } = useAsync(() => fetchSubmission(id), [id]);
@@ -404,7 +406,8 @@ export function SubmissionDetailPage() {
                   reload();
                 }}
               />
-              <Button variant="dangerOutline" className="mt-4 w-full" icon={Trash2} loading={busy} onClick={withdraw}>
+              {!online ? <OfflineActionNotice messageKey="offline.submissionUnavailable" className="mt-4" /> : null}
+              <Button variant="dangerOutline" className="mt-4 w-full" icon={Trash2} loading={busy} disabled={!online} onClick={withdraw}>
                 {t('submission.withdraw')}
               </Button>
             </Card>

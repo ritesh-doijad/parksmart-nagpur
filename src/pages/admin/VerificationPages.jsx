@@ -4,9 +4,11 @@ import { ListChecks, MapPin, Eye, MessageCircleQuestion, XCircle, CheckCircle2, 
 import { useTranslation } from 'react-i18next';
 import { useAsync } from '../../hooks/useAsync';
 import { useToast } from '../../context/ToastContext';
+import { useOffline } from '../../context/OfflineContext';
 import { fetchSubmissionQueue, startReview, requestInfo, rejectSubmission, approveSubmission } from '../../services/adminService';
 import { fetchSubmission, signedPhotoUrls } from '../../services/contributorService';
 import { Badge, Button, Card, DemoBadge, EmptyState, ErrorState, Modal, PageHeader, ResponsiveTable, Segmented, SkeletonList } from '../../components/common/ui';
+import { OfflineActionNotice } from '../../components/common/Banners';
 import { ApprovalForm, RejectionForm, RequestInfoForm } from '../../components/verification/AdminForms';
 import { SubmissionStatusBadge } from '../contributor/ContributorPages';
 import { formatDateTime } from '../../utils/format';
@@ -75,6 +77,7 @@ export function ReviewSubmissionPage() {
   const { t, i18n } = useTranslation();
   const { id } = useParams();
   const toast = useToast();
+  const { online } = useOffline();
   const navigate = useNavigate();
   const [modal, setModal] = useState(null);
   const [photos, setPhotos] = useState({});
@@ -205,18 +208,19 @@ export function ReviewSubmissionPage() {
             <div className="space-y-3">
               <Card className="space-y-2 p-4">
                 <h2 className="text-sm font-bold text-brand-deep">{t('admin.verify.actions')}</h2>
+                <OfflineActionNotice messageKey="offline.adminUnavailable" />
                 {canTransitionSubmission(s.status, 'under_review') ? (
-                  <Button variant="outline" className="w-full" icon={Eye} loading={busy} onClick={begin}>
+                  <Button variant="outline" className="w-full" icon={Eye} disabled={!online} loading={busy} onClick={begin}>
                     {t('admin.verify.startReview')}
                   </Button>
                 ) : null}
                 {canTransitionSubmission(s.status, 'needs_info') ? (
-                  <Button variant="outline" className="w-full" icon={MessageCircleQuestion} onClick={() => setModal('info')}>
+                  <Button variant="outline" className="w-full" icon={MessageCircleQuestion} disabled={!online} onClick={() => setModal('info')}>
                     {t('admin.verify.requestInfo')}
                   </Button>
                 ) : null}
                 {canTransitionSubmission(s.status, 'rejected') ? (
-                  <Button variant="dangerOutline" className="w-full" icon={XCircle} onClick={() => setModal('reject')}>
+                  <Button variant="dangerOutline" className="w-full" icon={XCircle} disabled={!online} onClick={() => setModal('reject')}>
                     {t('admin.verify.reject')}
                   </Button>
                 ) : null}
@@ -225,14 +229,18 @@ export function ReviewSubmissionPage() {
               {canTransitionSubmission(s.status, 'approved') ? (
                 <Card className="p-4">
                   <h2 className="mb-3 text-sm font-bold text-brand-deep">{t('admin.verify.approveTitle')}</h2>
-                  <ApprovalForm
-                    submission={s}
-                    onApprove={async (values) => {
-                      const res = await approveSubmission(s.id, values);
-                      toast.success('admin.verify.approvedTitle');
-                      setApproved(res);
-                    }}
-                  />
+                  {!online ? (
+                    <OfflineActionNotice messageKey="offline.adminUnavailable" />
+                  ) : (
+                    <ApprovalForm
+                      submission={s}
+                      onApprove={async (values) => {
+                        const res = await approveSubmission(s.id, values);
+                        toast.success('admin.verify.approvedTitle');
+                        setApproved(res);
+                      }}
+                    />
+                  )}
                 </Card>
               ) : null}
             </div>
