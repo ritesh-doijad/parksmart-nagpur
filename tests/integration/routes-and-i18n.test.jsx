@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import i18n, { LANGUAGE_STORAGE_KEY, setLanguage } from '../../src/i18n';
 import ProtectedRoute, { GuestOnlyRoute } from '../../src/routes/ProtectedRoute';
+import GuestUpgradeModal from '../../src/components/common/GuestUpgradeModal';
 import { MockAuthProvider } from '../../src/context/AuthContext';
 import LanguageSelector from '../../src/components/common/LanguageSelector';
 
@@ -77,6 +78,21 @@ describe('route guards (UI convenience; the database is the real boundary)', () 
   it('signed-in users leaving /login go only to internal paths', () => {
     renderAt('/login?next=https%3A%2F%2Fevil.example', signedIn('driver'));
     expect(screen.getByTestId('where')).toHaveTextContent('/dashboard');
+  });
+
+  it('GuestUpgradeModal shows Login, Create Account, and Cancel for guests', async () => {
+    const user = userEvent.setup();
+    let closed = false;
+    render(
+      <MemoryRouter initialEntries={['/lane/z1']}>
+        <GuestUpgradeModal open onClose={() => { closed = true; }} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('Create an account to access this feature.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Login' })).toHaveAttribute('href', '/login?next=%2Flane%2Fz1');
+    expect(screen.getByRole('link', { name: 'Create Account' })).toHaveAttribute('href', '/register?next=%2Flane%2Fz1');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(closed).toBe(true);
   });
 });
 

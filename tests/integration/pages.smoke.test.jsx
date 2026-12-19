@@ -109,6 +109,8 @@ vi.mock('../../src/services/contributorService', () => ({
   fetchSubmission: vi.fn(async () => SUBMISSION),
   signedPhotoUrls: vi.fn(async () => ({})),
   fetchMySubmissions: vi.fn(async () => [SUBMISSION]),
+  fetchContributorQrZones: vi.fn(async () => [{ zone_id: ZONE.id, name: 'Test Lane', area: 'Sitabuldi', is_active: true, qr_active: false, qr_created_at: null }]),
+  generateContributorQr: vi.fn(async () => ({ zone_id: ZONE.id, token: 'a'.repeat(43) })),
   withdrawSubmission: vi.fn(),
   fetchMyPartnerZones: vi.fn(async () => [ZONE]),
   fetchMyClaims: vi.fn(async () => []),
@@ -178,7 +180,7 @@ describe('admin pages render', () => {
     renderAs('admin', <AdminDashboardPage />);
     expect(await screen.findByText('Verified lanes')).toBeInTheDocument();
     expect(screen.getByText('9')).toBeInTheDocument();
-    expect(screen.getByText(/include DEMO DATA/)).toBeInTheDocument();
+    expect(screen.getByText('DEMO DATA')).toBeInTheDocument();
   });
   it('verification queue and review page', async () => {
     renderAs('admin', <VerificationQueuePage />);
@@ -211,6 +213,7 @@ describe('contributor, partner and driver pages render', () => {
   it('contributor dashboard and suggest form', async () => {
     renderAs('contributor', <ContributorDashboardPage />);
     expect((await screen.findAllByText('Pending Lane')).length).toBeGreaterThan(0);
+    expect(await screen.findByText('QR Stickers for Your Lanes')).toBeInTheDocument();
     renderAs('contributor', <SuggestLanePage />);
     expect(await screen.findByLabelText(/Lane name/)).toBeInTheDocument();
   });

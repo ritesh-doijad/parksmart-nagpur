@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
 import { LogIn, LogOut, ParkingCircle, TimerReset } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { Button, Card, Segmented } from '../common/ui';
+import GuestUpgradeModal from '../common/GuestUpgradeModal';
 import { checkIn, checkOut, fetchOpenSession } from '../../services/parkingService';
 import { errorMessageKey, logError } from '../../utils/errorHandler';
 import { durationMinutes, formatDuration } from '../../utils/format';
@@ -21,11 +21,11 @@ export default function CheckInPanel({ zone, item, vehicle: initialVehicle = '2w
   const { t } = useTranslation();
   const { user, role, profile } = useAuth();
   const toast = useToast();
-  const location = useLocation();
   const now = useNow(30000);
   const [open, setOpen] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [guestModalOpen, setGuestModalOpen] = useState(false);
   const manualVehicleRef = useRef(false);
   const prevUserIdRef = useRef(user?.id ?? null);
   const [vehicle, setVehicle] = useState(() => normalizeVehicle(profile?.preferred_vehicle, normalizeVehicle(initialVehicle, '2w')));
@@ -62,16 +62,15 @@ export default function CheckInPanel({ zone, item, vehicle: initialVehicle = '2w
 
   if (!signedIn) {
     return (
-      <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-ink-soft">{t('session.loginToCheckIn')}</p>
-        <Link
-          to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-surface-line bg-white px-4 text-sm font-semibold text-ink hover:border-brand-teal"
-        >
-          <LogIn className="h-4 w-4" aria-hidden="true" />
-          {t('nav.signIn')}
-        </Link>
-      </Card>
+      <>
+        <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-ink-soft">{t('session.loginToCheckIn')}</p>
+          <Button variant="outline" size="sm" icon={LogIn} onClick={() => setGuestModalOpen(true)} className="min-h-[44px] shrink-0">
+            {qrToken ? t('session.checkInQr') : t('session.checkIn')}
+          </Button>
+        </Card>
+        <GuestUpgradeModal open={guestModalOpen} onClose={() => setGuestModalOpen(false)} />
+      </>
     );
   }
 

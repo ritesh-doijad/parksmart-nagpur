@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { ArrowLeft, Bike, Car, Clock3, Flag, Heart, LogIn, MapPin, Navigation, ParkingSquare, Share2, ShieldAlert, Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
@@ -7,6 +7,7 @@ import { useToast } from '../../context/ToastContext';
 import { AvailabilityBadge, LegalBadge, PartnerBadge, TrustBreakdown, VerifiedBadge } from './Badges';
 import { Explanation } from './ZoneCard';
 import { Button, Card, DemoBadge, Modal } from '../common/ui';
+import GuestUpgradeModal from '../common/GuestUpgradeModal';
 import ParkingReportForm from '../forms/ParkingReportForm';
 import ComplaintForm from '../forms/ComplaintForm';
 import CheckInPanel from './CheckInPanel';
@@ -55,8 +56,6 @@ export default function ZoneDetail({ item, onBack, vehicle = '2w', onChanged, st
   const { t } = useTranslation();
   const { user, role } = useAuth();
   const toast = useToast();
-  const navigate = useNavigate();
-  const location = useLocation();
   const { zone } = item;
   const [modal, setModal] = useState(null);
   const [favourite, setFavourite] = useState(false);
@@ -81,7 +80,7 @@ export default function ZoneDetail({ item, onBack, vehicle = '2w', onChanged, st
       .catch((e) => logError('favourites', e));
   }, [signedIn, user, zone.id]);
 
-  const requireLogin = () => navigate(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+  const requireLogin = () => setModal('guest');
 
   const toggleFavourite = async () => {
     if (!signedIn) return requireLogin();
@@ -272,6 +271,7 @@ export default function ZoneDetail({ item, onBack, vehicle = '2w', onChanged, st
       <Modal open={modal === 'complaint'} onClose={() => setModal(null)} title={t('complaint.titleIncorrect')}>
         <ComplaintForm zone={zone} defaultCategory="wrong_info" onDone={() => setModal(null)} />
       </Modal>
+      <GuestUpgradeModal open={modal === 'guest'} onClose={() => setModal(null)} />
     </div>
   );
 }

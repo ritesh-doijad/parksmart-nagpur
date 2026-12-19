@@ -115,33 +115,36 @@ export default function ParkingSubmissionForm({ userId, submission = null, onSav
         </Card>
       ) : null}
 
-      <TextField form={form} name="laneName" label={t('submission.laneName')} required placeholder={t('submission.laneNamePlaceholder')} maxLength={120} />
-      <SelectField
-        form={form}
-        name="area"
-        label={t('submission.area')}
-        required
-        placeholder={t('common.selectPlaceholder')}
-        options={AREAS.map((a) => ({ value: a, label: t(`areas.${a}`) }))}
-      />
-      <MapPicker form={form} label={t('submission.location')} />
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div className="space-y-4 lg:col-span-7">
+          <TextField form={form} name="laneName" label={t('submission.laneName')} required placeholder={t('submission.laneNamePlaceholder')} maxLength={120} />
+          <SelectField
+            form={form}
+            name="area"
+            label={t('submission.area')}
+            required
+            placeholder={t('common.selectPlaceholder')}
+            options={AREAS.map((a) => ({ value: a, label: t(`areas.${a}`) }))}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <TextField form={form} name="capacity2w" type="number" inputMode="numeric" min={0} max={200} label={t('submission.capacity2w')} required />
+            <TextField form={form} name="capacity4w" type="number" inputMode="numeric" min={0} max={200} label={t('submission.capacity4w')} required />
+          </div>
+          <TextAreaField form={form} name="restrictions" label={t('submission.restrictions')} optional rows={2} maxLength={500} placeholder={t('submission.restrictionsPlaceholder')} />
+          <TextAreaField form={form} name="roadNotes" label={t('submission.roadNotes')} optional rows={2} maxLength={500} placeholder={t('submission.roadNotesPlaceholder')} />
+          <TextAreaField form={form} name="observations" label={t('submission.observations')} optional rows={3} maxLength={1000} placeholder={t('submission.observationsPlaceholder')} />
+          {editing ? (
+            <TextAreaField form={form} name="response" label={t('submission.response')} required={needsInfo} optional={!needsInfo} rows={3} maxLength={1000} />
+          ) : null}
+        </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <TextField form={form} name="capacity2w" type="number" inputMode="numeric" min={0} max={200} label={t('submission.capacity2w')} required />
-        <TextField form={form} name="capacity4w" type="number" inputMode="numeric" min={0} max={200} label={t('submission.capacity4w')} required />
+        <div className="space-y-4 lg:col-span-5">
+          <MapPicker form={form} label={t('submission.location')} />
+          <PhotoUploadField form={form} label={t('submission.photos')} />
+        </div>
       </div>
 
-      <PhotoUploadField form={form} label={t('submission.photos')} />
-
-      <TextAreaField form={form} name="restrictions" label={t('submission.restrictions')} optional rows={2} maxLength={500} placeholder={t('submission.restrictionsPlaceholder')} />
-      <TextAreaField form={form} name="roadNotes" label={t('submission.roadNotes')} optional rows={2} maxLength={500} placeholder={t('submission.roadNotesPlaceholder')} />
-      <TextAreaField form={form} name="observations" label={t('submission.observations')} optional rows={3} maxLength={1000} placeholder={t('submission.observationsPlaceholder')} />
-
-      {editing ? (
-        <TextAreaField form={form} name="response" label={t('submission.response')} required={needsInfo} optional={!needsInfo} rows={3} maxLength={1000} />
-      ) : null}
-
-      <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 -mx-1 rounded-2xl bg-white/90 p-1 backdrop-blur lg:static lg:bg-transparent">
+      <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 -mx-1 rounded-2xl bg-white/95 p-1.5 shadow-sm backdrop-blur lg:static lg:bg-transparent lg:shadow-none">
         <Button type="submit" size="lg" className="w-full" loading={form.formState.isSubmitting}>
           {editing ? t('submission.resubmit') : t('submission.submit')}
         </Button>

@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import { Car, Camera } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useZodForm } from '../../hooks/useZodForm';
@@ -11,8 +12,10 @@ import { Button } from '../common/ui';
 /** Public sign-up: Driver or Contributor only. Partner/Admin require an admin. */
 export default function RegisterForm({ onRegistered, signUpFn = signUp }) {
   const { t, i18n } = useTranslation();
+  const [params] = useSearchParams();
+  const requestedRole = params.get('role') === 'contributor' ? 'contributor' : 'driver';
   const form = useZodForm(registerSchema, {
-    defaultValues: { fullName: '', email: '', phone: '', role: 'driver', password: '', confirmPassword: '', acceptPrivacy: false },
+    defaultValues: { fullName: '', email: '', phone: '', role: requestedRole, password: '', confirmPassword: '', acceptPrivacy: false },
     fieldMap: { password: 'password' },
   });
 
@@ -69,9 +72,11 @@ export default function RegisterForm({ onRegistered, signUpFn = signUp }) {
           </>
         }
       />
-      <Button type="submit" size="lg" className="w-full" loading={form.formState.isSubmitting}>
-        {t('auth.createAccount')}
-      </Button>
+      <motion.div whileHover={{ y: -1 }} whileTap={{ scale: 0.985 }}>
+        <Button type="submit" size="lg" className="w-full" loading={form.formState.isSubmitting}>
+          {t('auth.createAccount')}
+        </Button>
+      </motion.div>
       <p className="text-xs text-ink-muted">{t('auth.partnerNote')}</p>
     </form>
   );

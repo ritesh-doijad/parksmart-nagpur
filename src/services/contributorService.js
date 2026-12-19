@@ -107,6 +107,15 @@ export function withdrawSubmission(id) {
   return callRpc('withdraw_submission', { p_id: id });
 }
 
+export async function fetchContributorQrZones() {
+  const res = await callRpc('contributor_qr_overview');
+  return res.zones || [];
+}
+
+export function generateContributorQr(zoneId) {
+  return callRpc('contributor_generate_qr', { p_zone_id: zoneId });
+}
+
 export async function fetchMySubmissions(userId) {
   const client = requireClient();
   return runQuery(

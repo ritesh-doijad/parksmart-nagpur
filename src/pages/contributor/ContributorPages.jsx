@@ -1,12 +1,14 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { CheckCircle2, ClipboardList, Clock, PlusCircle, XCircle, Search as SearchIcon, Trash2, MapPin } from 'lucide-react';
+import { Award, CheckCircle2, ClipboardList, Clock, PlusCircle, Search as SearchIcon, Trash2, MapPin, QrCode, Printer, Eye, Radio, WifiOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useAsync } from '../../hooks/useAsync';
-import { fetchMySubmissions, fetchSubmission, withdrawSubmission } from '../../services/contributorService';
-import { Badge, Button, Card, DemoBadge, EmptyState, ErrorState, PageHeader, SkeletonList, StatCard } from '../../components/common/ui';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus';
+import { fetchContributorQrZones, fetchMySubmissions, fetchSubmission, generateContributorQr, withdrawSubmission } from '../../services/contributorService';
+import { Badge, Button, Card, DemoBadge, EmptyState, ErrorState, Modal, PageHeader, SkeletonList, StatCard, StatusBadge } from '../../components/common/ui';
+import QrSticker from '../../components/parking/QrSticker';
 import ParkingSubmissionForm from '../../components/forms/ParkingSubmissionForm';
 import { formatDateTime } from '../../utils/format';
 import { isSubmissionEditableByContributor } from '../../utils/transitions';
@@ -22,32 +24,126 @@ export function SubmissionStatusBadge({ status }) {
 
 export function ContributorDashboardPage() {
   const { t, i18n } = useTranslation();
-  const { user } = useAuth();
+  const { user, profile, configured } = useAuth();
+  const online = useOnlineStatus();
+  const toast = useToast();
   const { data, loading, error, reload } = useAsync(() => fetchMySubmissions(user.id), [user.id]);
-  const list = data || [];
+  const { data: qrZones, reload: reloadQr } = useAsync(
+    () => (configured ? fetchContributorQrZones().catch(() => []) : Promise.resolve([])),
+    [configured, user.id],
+  );
+  const [qrBusyId, setQrBusyId] = useState(null);
+  const [generatedQr, setGeneratedQr] = useState(null); // { zone_id, token, name, area }
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [query, setQuery] = useState('');
+
+  const list = useMemo(() => data || [], [data]);
   const count = (s) => list.filter((x) => x.status === s).length;
+  const pendingCount = count('pending') + count('under_review') + count('needs_info');
+  const approvedCount = count('approved');
+  const points = approvedCount * 50 + list.length * 10;
   const limit = checkSubmissionAllowed(list);
+  const firstName = (profile?.full_name || '').trim().split(/\s+/)[0];
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return list.filter((s) => {
+      if (statusFilter === 'pending' && !['pending', 'under_review', 'needs_info'].includes(s.status)) return false;
+      if (statusFilter === 'approved' && s.status !== 'approved') return false;
+      if (statusFilter === 'rejected' && s.status !== 'rejected') return false;
+      if (q && !`${s.lane_name} ${s.area}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [list, statusFilter, query]);
+
+  const handleGenerateQr = async (z) => {
+    setQrBusyId(z.zone_id);
+    try {
+      const res = await generateContributorQr(z.zone_id);
+      setGeneratedQr({ zone_id: z.zone_id, token: res.token, name: z.name, area: z.area });
+      setPreviewOpen(true);
+      toast.success('qr.generated');
+      reloadQr();
+    } catch (err) {
+      toast.error(errorMessageKey(err));
+    } finally {
+      setQrBusyId(null);
+    }
+  };
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-5">
-      <PageHeader
-        icon={ClipboardList}
-        title={t('contrib.title')}
-        subtitle={t('contrib.subtitle')}
-        actions={
-          <Link to="/contributor/new" className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-deep">
+    <div className="mx-auto max-w-[1440px] space-y-5 px-4 py-5 sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-[24px] font-semibold text-[#0F1F1A]">
+              {firstName ? `${t('contrib.title')} · ${firstName}` : t('contrib.title')}
+            </h1>
+            <Badge tone="brand" icon={Award}>
+              {points} pts
+            </Badge>
+          </div>
+          <p className="mt-0.5 text-sm text-[#5F6F69]">{t('contrib.subtitle')}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/map" className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#E5E9E7] bg-white px-4 text-sm font-semibold text-[#0F1F1A] hover:border-[#0F5C4D]">
+            <Radio className="h-4 w-4 text-[#0F5C4D]" aria-hidden="true" />
+            {t('zone.reportAvailability')}
+          </Link>
+          <Link to="/contributor/new" className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#0F5C4D] px-4 text-sm font-semibold text-white hover:bg-[#123C35]">
             <PlusCircle className="h-4 w-4" aria-hidden="true" />
             {t('nav.suggest')}
           </Link>
-        }
-      />
-      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <StatCard label={t('contrib.stats.total')} value={list.length} icon={ClipboardList} />
-        <StatCard label={t('contrib.stats.pending')} value={count('pending') + count('under_review') + count('needs_info')} icon={Clock} tone="warn" />
-        <StatCard label={t('contrib.stats.approved')} value={count('approved')} icon={CheckCircle2} />
-        <StatCard label={t('contrib.stats.rejected')} value={count('rejected')} icon={XCircle} tone="danger" />
+        </div>
       </div>
-      {!limit.ok ? <p className="mb-3 rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">{t('errors.submissionDaily')}</p> : null}
+
+      {!online ? (
+        <p role="status" className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">
+          <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+          Offline mode — new edits require connection.
+        </p>
+      ) : null}
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard compact tone="green" label={t('contrib.stats.total')} value={list.length} icon={ClipboardList} hint="All submissions" />
+        <StatCard compact tone="amber" label={t('contrib.stats.pending')} value={pendingCount} icon={Clock} hint="In review" />
+        <StatCard compact tone="teal" label={t('contrib.stats.approved')} value={approvedCount} icon={CheckCircle2} hint="Live on map" />
+        <StatCard compact tone="purple" label="Impact points" value={points} icon={Award} hint="Community score" />
+      </div>
+
+      {!limit.ok ? <p className="rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">{t('errors.submissionDaily')}</p> : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            ['all', 'All'],
+            ['pending', t('contrib.stats.pending')],
+            ['approved', t('contrib.stats.approved')],
+            ['rejected', t('contrib.stats.rejected')],
+          ].map(([k, lbl]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setStatusFilter(k)}
+              className={`h-9 rounded-full border px-3 text-xs font-semibold transition ${
+                statusFilter === k ? 'border-[#0F5C4D] bg-[#0F5C4D] text-white' : 'border-[#E5E9E7] bg-white text-[#5F6F69] hover:text-[#0F1F1A]'
+              }`}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t('map.searchPlaceholder')}
+          aria-label={t('map.searchLabel')}
+          className="h-9 w-full rounded-xl border border-[#E5E9E7] bg-white px-3 text-sm sm:w-64"
+        />
+      </div>
+
       {loading ? <SkeletonList rows={3} /> : null}
       {error ? <ErrorState error={error} onRetry={reload} /> : null}
       {data && list.length === 0 ? (
@@ -56,24 +152,24 @@ export function ContributorDashboardPage() {
           title={t('contrib.empty')}
           description={t('contrib.emptyHint')}
           action={
-            <Link to="/contributor/new" className="inline-flex min-h-[44px] items-center rounded-xl bg-brand px-4 text-sm font-semibold text-white">
+            <Link to="/contributor/new" className="inline-flex min-h-[44px] items-center rounded-xl bg-[#0F5C4D] px-4 text-sm font-semibold text-white">
               {t('nav.suggest')}
             </Link>
           }
         />
       ) : null}
-      <ul className="space-y-2">
-        {list.map((s) => (
+      <ul className="space-y-2.5">
+        {filtered.map((s) => (
           <li key={s.id}>
-            <Link to={`/contributor/submissions/${s.id}`} className="block rounded-2xl border border-surface-line/70 bg-white p-4 shadow-card hover:border-brand-teal">
+            <Link to={`/contributor/submissions/${s.id}`} className="block rounded-[12px] border border-[#E5E9E7] bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition hover:border-[#0F5C4D]">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="min-w-0 truncate font-semibold text-ink">{s.lane_name}</p>
-                <div className="flex gap-1.5">
+                <p className="min-w-0 truncate font-semibold text-[#0F1F1A]">{s.lane_name}</p>
+                <div className="flex items-center gap-1.5">
                   {s.is_demo ? <DemoBadge /> : null}
-                  <SubmissionStatusBadge status={s.status} />
+                  <StatusBadge status={s.status} label={t(`submission.status.${s.status}`)} />
                 </div>
               </div>
-              <p className="mt-1 text-xs text-ink-muted">
+              <p className="mt-1 text-xs text-[#5F6F69]">
                 {t(`areas.${s.area}`)} · {formatDateTime(s.created_at, i18n.language)}
               </p>
               {s.status === 'rejected' && s.rejection_reason ? (
@@ -86,6 +182,65 @@ export function ContributorDashboardPage() {
           </li>
         ))}
       </ul>
+
+      {/* QR Sticker Section for approved contributor lanes */}
+      <section className="mt-8">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-brand-deep">
+              <QrCode className="h-5 w-5 text-brand-teal" aria-hidden="true" />
+              {t('qr.contributorTitle')}
+            </h2>
+            <p className="text-xs text-ink-muted">{t('qr.contributorSubtitle')}</p>
+          </div>
+        </div>
+        {(qrZones || []).length === 0 ? (
+          <Card className="p-4 text-sm text-ink-muted">{t('qr.contributorEmpty')}</Card>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {(qrZones || []).map((z) => {
+              const hasToken = generatedQr?.zone_id === z.zone_id;
+              return (
+                <Card key={z.zone_id} className="flex flex-col justify-between gap-3 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <Link to={`/lane/${z.zone_id}`} className="block truncate font-semibold text-brand-deep hover:underline">
+                        {z.name}
+                      </Link>
+                      <p className="text-xs text-ink-muted">{t(`areas.${z.area}`)}</p>
+                    </div>
+                    <Badge tone={z.qr_active ? 'ok' : 'neutral'}>{z.qr_active ? t('qr.active') : t('qr.none')}</Badge>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" icon={QrCode} loading={qrBusyId === z.zone_id} onClick={() => handleGenerateQr(z)}>
+                      {t('qr.generate')}
+                    </Button>
+                    {hasToken ? (
+                      <Button size="sm" variant="outline" icon={Eye} onClick={() => setPreviewOpen(true)}>
+                        {t('qr.preview')}
+                      </Button>
+                    ) : null}
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <Modal open={previewOpen && Boolean(generatedQr)} onClose={() => setPreviewOpen(false)} title={generatedQr?.name || t('qr.contributorTitle')} size="sm">
+        {generatedQr ? (
+          <div className="flex flex-col items-center gap-3">
+            <p className="text-center text-xs text-warn">{t('qr.onceWarning')}</p>
+            <div className="print-area flex justify-center">
+              <QrSticker token={generatedQr.token} name={generatedQr.name} area={generatedQr.area} download />
+            </div>
+            <Button variant="outline" icon={Printer} className="no-print w-full" onClick={() => window.print()}>
+              {t('qr.printSticker')}
+            </Button>
+          </div>
+        ) : null}
+      </Modal>
     </div>
   );
 }
@@ -96,9 +251,9 @@ export function SuggestLanePage() {
   const toast = useToast();
   const navigate = useNavigate();
   return (
-    <div className="mx-auto max-w-2xl px-4 py-5">
+    <div className="mx-auto max-w-5xl px-4 py-5 sm:px-6">
       <PageHeader icon={PlusCircle} title={t('submission.newTitle')} subtitle={t('submission.newSubtitle')} />
-      <Card className="p-4 sm:p-6">
+      <Card className="rounded-[12px] border-[#E5E9E7] p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)] sm:p-6">
         <ParkingSubmissionForm
           userId={user.id}
           onSaved={() => {

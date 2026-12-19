@@ -14,7 +14,7 @@ export function Explanation({ parts, className }) {
   return <p className={cn('line-clamp-2 text-xs text-ink-muted', className)}>{text.charAt(0).toUpperCase() + text.slice(1)}.</p>;
 }
 
-export default function ZoneCard({ item, onSelect, selected, rank, compact = false, vehicle = '2w' }) {
+export default function ZoneCard({ item, onSelect, selected, hovered = false, onHover, rank, compact = false, vehicle = '2w' }) {
   const { t } = useTranslation();
   const { zone } = item;
   const directions = buildDirectionsUrl(zone.latitude, zone.longitude, vehicle);
@@ -32,11 +32,13 @@ export default function ZoneCard({ item, onSelect, selected, rank, compact = fal
       tabIndex={0}
       onClick={() => onSelect(zone.id)}
       onKeyDown={handleKeyDown}
+      onMouseEnter={() => onHover?.(zone.id)}
+      onMouseLeave={() => onHover?.(null)}
       aria-current={selected ? 'true' : undefined}
       className={cn(
-        'block w-full cursor-pointer rounded-2xl border bg-white p-4 text-left shadow-card transition',
+        'block w-full cursor-pointer rounded-[12px] border bg-white p-4 text-left shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-teal',
-        selected ? 'border-brand-teal ring-1 ring-brand-teal' : 'border-surface-line/70 hover:border-brand-teal/60',
+        selected || hovered ? 'border-[#0F5C4D] ring-1 ring-[#0F5C4D]' : 'border-[#E5E9E7] hover:border-[#0F5C4D]/60',
         !item.usable && 'opacity-80',
       )}
     >

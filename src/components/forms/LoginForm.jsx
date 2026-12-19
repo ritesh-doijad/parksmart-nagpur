@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { useZodForm } from '../../hooks/useZodForm';
 import { loginSchema } from '../../utils/validation';
@@ -69,9 +70,11 @@ export default function LoginForm({ onSuccess, signInFn = signIn }) {
           {t('auth.lockedOut', { seconds: lock.retryAfterSec })}
         </p>
       ) : null}
-      <Button type="submit" size="lg" className="w-full" loading={form.formState.isSubmitting} disabled={lock.locked}>
-        {t('auth.signIn')}
-      </Button>
+      <motion.div whileHover={{ y: -1 }} whileTap={{ scale: 0.985 }}>
+        <Button type="submit" size="lg" className="w-full" loading={form.formState.isSubmitting} disabled={lock.locked}>
+          {t('auth.signIn')}
+        </Button>
+      </motion.div>
     </form>
   );
 }
