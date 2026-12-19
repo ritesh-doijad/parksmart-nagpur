@@ -116,6 +116,11 @@
     gap: 6mm;
     justify-items: center;
   }
+  .print-area.print-single {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+  }
   .no-print {
     display: none !important;
   }

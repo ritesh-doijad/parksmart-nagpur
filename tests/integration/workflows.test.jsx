@@ -6,8 +6,20 @@ import i18n from '../../src/i18n';
 import ParkingSubmissionForm from '../../src/components/forms/ParkingSubmissionForm';
 import CheckInPanel from '../../src/components/parking/CheckInPanel';
 import ExplorePage from '../../src/pages/guest/ExplorePage';
+import { ContributorDashboardPage } from '../../src/pages/contributor/ContributorPages';
 import { MockAuthProvider } from '../../src/context/AuthContext';
 import { ToastProvider } from '../../src/context/ToastContext';
+import * as contributorService from '../../src/services/contributorService';
+
+vi.mock('../../src/services/contributorService', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    fetchMySubmissions: vi.fn(),
+    fetchContributorQrZones: vi.fn(),
+    generateContributorQr: vi.fn(),
+  };
+});
 
 vi.mock('../../src/services/parkingService', async (importOriginal) => {
   const actual = await importOriginal();
@@ -236,5 +248,96 @@ describe('Driver vehicle preference sync regression', () => {
     );
 
     await waitFor(() => expect(screen.getByRole('radio', { name: '4W' })).toHaveAttribute('aria-checked', 'true'));
+  });
+});
+
+describe('Contributor QR Stickers workflow', () => {
+  const TOKEN = 'B'.repeat(43);
+
+  it('displays approved lane QR automatically and supports View, Download PNG, and Print sticker', async () => {
+    const user = userEvent.setup();
+    contributorService.fetchMySubmissions.mockResolvedValueOnce([
+      {
+        id: 'sub-kp',
+        lane_name: 'Kasturchand Park',
+        area: 'Sitabuldi',
+        status: 'approved',
+        approved_zone_id: 'zone-kp',
+        created_at: '2026-12-18T10:08:00Z',
+      },
+    ]);
+    contributorService.fetchContributorQrZones.mockResolvedValueOnce([
+      {
+        zone_id: 'zone-kp',
+        name: 'Kasturchand Park',
+        area: 'Sitabuldi',
+        is_active: true,
+        qr_active: true,
+        qr_created_at: '2026-12-18T10:08:00Z',
+        qr_token: TOKEN,
+      },
+    ]);
+
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      cb(0);
+      return 1;
+    });
+
+    try {
+      render(
+        <MemoryRouter>
+          <ToastProvider>
+            <MockAuthProvider value={{ configured: true, user: { id: 'u-soham' }, role: 'contributor', profile: { id: 'u-soham', full_name: 'Soham' } }}>
+              <ContributorDashboardPage />
+            </MockAuthProvider>
+          </ToastProvider>
+        </MemoryRouter>,
+      );
+
+      await waitFor(() => expect(screen.getByAltText('QR code for Kasturchand Park')).toBeInTheDocument());
+      expect(screen.getByRole('button', { name: 'View' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Download PNG' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Print sticker' })).toBeInTheDocument();
+
+      // View opens modal with sticker and download link
+      await user.click(screen.getByRole('button', { name: 'View' }));
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Download PNG' })).toHaveAttribute('download', 'parksmart-kasturchand-park.png');
+
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+      // Download PNG triggers file download directly from card
+      await user.click(screen.getByRole('button', { name: 'Download PNG' }));
+      await waitFor(() => expect(clickSpy).toHaveBeenCalledTimes(1));
+
+      // Print sticker invokes window.print()
+      await user.click(screen.getByRole('button', { name: 'Print sticker' }));
+      await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
+    } finally {
+      printSpy.mockRestore();
+      clickSpy.mockRestore();
+      rafSpy.mockRestore();
+    }
+  });
+
+  it('surfaces QR fetch failures instead of showing the empty message', async () => {
+    contributorService.fetchMySubmissions.mockResolvedValueOnce([]);
+    contributorService.fetchContributorQrZones.mockRejectedValueOnce(new Error('rpc_missing'));
+
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <MockAuthProvider value={{ configured: true, user: { id: 'u-soham' }, role: 'contributor', profile: { id: 'u-soham', full_name: 'Soham' } }}>
+            <ContributorDashboardPage />
+          </MockAuthProvider>
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText(/Once an admin approves one of your submitted lanes/)).not.toBeInTheDocument();
   });
 });

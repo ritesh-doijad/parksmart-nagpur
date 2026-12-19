@@ -568,17 +568,19 @@ describe('ParkSmart 2.0 security & intelligence workflows', () => {
     expect(Number(stats.confirmed_count)).toBeGreaterThanOrEqual(1);
   });
 
-  it('contributor QR generation: only owner of approved submission can generate QR, no duplicate zones', async () => {
-    // Driver cannot call contributor QR RPCs
+  it('contributor QR generation: auto-saved on approval, auto-healed when missing, owner-isolated, and revocation-safe', async () => {
+    // Driver cannot call contributor QR RPCs; private vault tables/helpers are inaccessible
     await asUser(ids.driver);
     expect((await rpc('contributor_qr_overview')).error).toBe('forbidden');
     expect((await rpc('contributor_generate_qr', { p_zone_id: DEMO_ZONE })).error).toBe('forbidden');
+    await expectError(db.query(`select * from private.qr_token_vault`), 'permission denied');
+    await expectError(db.query(`select * from private.qr_secrets`), 'permission denied');
 
     // Contributor cannot generate QR for someone else's approved zone
     await asUser(ids.contributor);
     expect((await rpc('contributor_generate_qr', { p_zone_id: DEMO_ZONE })).error).toBe('forbidden');
 
-    // Contributor submits a lane -> Admin approves it -> Contributor can generate QR
+    // Contributor submits a lane -> Admin approves it -> Contributor immediately receives the same QR token
     const p = await uploadPhoto(ids.contributor);
     await asUser(ids.contributor);
     const sub = await rpc('submit_zone', {
@@ -609,21 +611,43 @@ describe('ParkSmart 2.0 security & intelligence workflows', () => {
 
     await asUser(ids.contributor);
     const overview = await rpc('contributor_qr_overview');
-    expect(overview.zones.some((z) => z.zone_id === approved.zone_id)).toBe(true);
+    const laneQr = overview.zones.find((z) => z.zone_id === approved.zone_id);
+    expect(laneQr).toBeTruthy();
+    expect(laneQr.qr_active).toBe(true);
+    expect(laneQr.qr_token).toBe(approved.qr_token);
 
+    // Resolving the retrieved QR token points to the exact approved zone
+    const resolved = await rpc('resolve_qr', { p_token: laneQr.qr_token });
+    expect(resolved.zone_id).toBe(approved.zone_id);
+
+    // Simulate a legacy approved lane without a vault entry (no resubmission/reapproval required)
+    await asSuper();
+    await db.query(`delete from private.qr_token_vault where qr_id in (select id from public.zone_qr_codes where zone_id = $1)`, [approved.zone_id]);
+    await asUser(ids.contributor);
+    const healedOverview = await rpc('contributor_qr_overview');
+    const healedLane = healedOverview.zones.find((z) => z.zone_id === approved.zone_id);
+    expect(healedLane.qr_active).toBe(true);
+    expect(healedLane.qr_token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect((await rpc('resolve_qr', { p_token: healedLane.qr_token })).zone_id).toBe(approved.zone_id);
+
+    // Regenerating QR keeps exactly 1 active QR code and replaces the stored token
     const qr = await rpc('contributor_generate_qr', { p_zone_id: approved.zone_id });
     expect(qr.zone_id).toBe(approved.zone_id);
     expect(qr.token).toHaveLength(43);
+    expect((await rpc('resolve_qr', { p_token: qr.token })).zone_id).toBe(approved.zone_id);
+    await expectError(rpc('resolve_qr', { p_token: healedLane.qr_token }), 'qr_invalid');
 
-    // Resolving the generated QR token points to the exact approved zone
-    const resolved = await rpc('resolve_qr', { p_token: qr.token });
-    expect(resolved.zone_id).toBe(approved.zone_id);
-
-    // Regenerating QR keeps exactly 1 active QR code and 1 zone record
-    await rpc('contributor_generate_qr', { p_zone_id: approved.zone_id });
     await asSuper();
     const activeQrs = await db.query(`select id from public.zone_qr_codes where zone_id = $1 and is_active`, [approved.zone_id]);
     expect(activeQrs.rows).toHaveLength(1);
+
+    // Admin revocation clears the vault and is respected by contributor_qr_overview
+    await asUser(ids.admin);
+    await rpc('admin_revoke_qr', { p_zone_id: approved.zone_id, p_reason: 'Damaged sticker replaced' });
+    await asUser(ids.contributor);
+    const afterRevoke = (await rpc('contributor_qr_overview')).zones.find((z) => z.zone_id === approved.zone_id);
+    expect(afterRevoke.qr_active).toBe(false);
+    expect(afterRevoke.qr_token).toBeNull();
   });
 
   it('notifications: dedupe within 5 minutes, admin triggers, and preference/RLS isolation', async () => {

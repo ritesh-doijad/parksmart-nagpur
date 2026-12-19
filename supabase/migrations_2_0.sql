@@ -156,10 +156,12 @@ end $$;
 grant select (id, zone_id, reason, description, source, is_flagged, admin_note, reviewed_at, expires_at, created_at)
   on public.parking_cause_reports to anon, authenticated;
 
+drop policy if exists cause_reports_public_read on public.parking_cause_reports;
 create policy cause_reports_public_read on public.parking_cause_reports
   for select to anon, authenticated
   using (not is_flagged);
 
+drop policy if exists cause_reports_admin_read on public.parking_cause_reports;
 create policy cause_reports_admin_read on public.parking_cause_reports
   for select to authenticated
   using (private.is_admin());
@@ -169,10 +171,12 @@ grant select (id, driver_id, area, location_note, vehicle, duration_minutes, pre
               budget_inr, instructions, status, accepted_offer_id, expires_at, created_at, updated_at)
   on public.parking_requests to authenticated;
 
+drop policy if exists requests_driver_read on public.parking_requests;
 create policy requests_driver_read on public.parking_requests
   for select to authenticated
   using (driver_id = auth.uid());
 
+drop policy if exists requests_partner_read on public.parking_requests;
 create policy requests_partner_read on public.parking_requests
   for select to authenticated
   using (
@@ -182,6 +186,7 @@ create policy requests_partner_read on public.parking_requests
     and expires_at > now()
   );
 
+drop policy if exists requests_admin_read on public.parking_requests;
 create policy requests_admin_read on public.parking_requests
   for select to authenticated
   using (private.is_admin());
@@ -189,10 +194,12 @@ create policy requests_admin_read on public.parking_requests
 -- Parking offers: driver of request, offering partner, and admin can read.
 grant select on public.parking_request_offers to authenticated;
 
+drop policy if exists offers_partner_read on public.parking_request_offers;
 create policy offers_partner_read on public.parking_request_offers
   for select to authenticated
   using (partner_id = auth.uid());
 
+drop policy if exists offers_driver_read on public.parking_request_offers;
 create policy offers_driver_read on public.parking_request_offers
   for select to authenticated
   using (exists (
@@ -200,6 +207,7 @@ create policy offers_driver_read on public.parking_request_offers
     where r.id = request_id and r.driver_id = auth.uid()
   ));
 
+drop policy if exists offers_admin_read on public.parking_request_offers;
 create policy offers_admin_read on public.parking_request_offers
   for select to authenticated
   using (private.is_admin());
@@ -207,6 +215,7 @@ create policy offers_admin_read on public.parking_request_offers
 -- Data confirmation requests: public read for approved active zones; admins read all.
 grant select on public.data_confirmation_requests to anon, authenticated;
 
+drop policy if exists data_conf_public_read on public.data_confirmation_requests;
 create policy data_conf_public_read on public.data_confirmation_requests
   for select to anon, authenticated
   using (exists (
@@ -214,6 +223,7 @@ create policy data_conf_public_read on public.data_confirmation_requests
     where z.id = zone_id and z.verification_status = 'approved' and z.is_active
   ));
 
+drop policy if exists data_conf_admin_read on public.data_confirmation_requests;
 create policy data_conf_admin_read on public.data_confirmation_requests
   for select to authenticated
   using (private.is_admin());
@@ -221,10 +231,12 @@ create policy data_conf_admin_read on public.data_confirmation_requests
 -- Data confirmation responses: user reads own; admins read all.
 grant select on public.data_confirmation_responses to authenticated;
 
+drop policy if exists data_conf_resp_own on public.data_confirmation_responses;
 create policy data_conf_resp_own on public.data_confirmation_responses
   for select to authenticated
   using (user_id = auth.uid());
 
+drop policy if exists data_conf_resp_admin on public.data_confirmation_responses;
 create policy data_conf_resp_admin on public.data_confirmation_responses
   for select to authenticated
   using (private.is_admin());
@@ -811,24 +823,413 @@ grant execute on function public.admin_resolve_confirmation(uuid, public.availab
 grant execute on function public.admin_intelligence_stats(text, public.vehicle_type, integer) to authenticated;
 
 -- ---------------------------------------------------------------------
--- Contributor QR Sticker Generation (for own approved submissions only)
+-- Private QR Token Vault + Contributor QR Sticker Persistence & Backfill
 -- ---------------------------------------------------------------------
-create or replace function public.contributor_qr_overview()
-returns jsonb
+-- public.zone_qr_codes keeps ONLY the SHA-256 hash for scan verification.
+-- The raw QR token is stored encrypted inside the non-exposed private schema
+-- so authorized owners (the submitting contributor and admins) can view,
+-- download, and print their active sticker without revoking it.
+create table if not exists private.qr_secrets (
+  id         boolean primary key default true check (id),
+  secret_key text not null
+);
+revoke all on table private.qr_secrets from public, anon, authenticated;
+
+insert into private.qr_secrets (id, secret_key)
+values (true, encode(extensions.gen_random_bytes(32), 'hex'))
+on conflict (id) do nothing;
+
+create table if not exists private.qr_token_vault (
+  qr_id            uuid primary key references public.zone_qr_codes (id) on delete cascade,
+  token_ciphertext bytea not null,
+  created_at       timestamptz not null default now()
+);
+revoke all on table private.qr_token_vault from public, anon, authenticated;
+
+create or replace function private.qr_vault_key()
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_key text;
+begin
+  select secret_key into v_key from private.qr_secrets where id = true;
+  if v_key is null then
+    insert into private.qr_secrets (id, secret_key)
+    values (true, encode(extensions.gen_random_bytes(32), 'hex'))
+    on conflict (id) do nothing;
+    select secret_key into v_key from private.qr_secrets where id = true;
+  end if;
+  return v_key;
+end;
+$$;
+
+create or replace function private.save_qr_token(p_qr_id uuid, p_token text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into private.qr_token_vault (qr_id, token_ciphertext)
+  values (p_qr_id, extensions.pgp_sym_encrypt(p_token, private.qr_vault_key()))
+  on conflict (qr_id) do update
+    set token_ciphertext = excluded.token_ciphertext;
+end;
+$$;
+
+create or replace function private.read_qr_token(p_qr_id uuid)
+returns text
 language plpgsql
 stable
 security definer
 set search_path = ''
 as $$
 declare
+  v_cipher bytea;
+begin
+  if p_qr_id is null then
+    return null;
+  end if;
+  select token_ciphertext into v_cipher from private.qr_token_vault where qr_id = p_qr_id;
+  if v_cipher is null then
+    return null;
+  end if;
+  return extensions.pgp_sym_decrypt(v_cipher, private.qr_vault_key());
+end;
+$$;
+
+create or replace function private.issue_zone_qr(p_zone_id uuid, p_actor_id uuid, p_revoke_existing boolean default true)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_existing_id uuid;
+  v_existing    text;
+  v_token       text;
+  v_qr_id       uuid;
+begin
+  if not p_revoke_existing then
+    select q.id into v_existing_id
+    from public.zone_qr_codes q
+    where q.zone_id = p_zone_id and q.is_active
+    limit 1;
+    if v_existing_id is not null then
+      v_existing := private.read_qr_token(v_existing_id);
+      if v_existing is not null then
+        return v_existing;
+      end if;
+    end if;
+  end if;
+
+  delete from private.qr_token_vault
+  where qr_id in (select id from public.zone_qr_codes where zone_id = p_zone_id and is_active);
+
+  update public.zone_qr_codes
+  set is_active = false, revoked_at = now(), revoked_by = p_actor_id
+  where zone_id = p_zone_id and is_active;
+
+  v_token := private.new_qr_token();
+  insert into public.zone_qr_codes (zone_id, token_hash, created_by)
+  values (p_zone_id, private.hash_qr_token(v_token), p_actor_id)
+  returning id into v_qr_id;
+
+  perform private.save_qr_token(v_qr_id, v_token);
+  return v_token;
+end;
+$$;
+
+revoke all on function private.qr_vault_key() from public, anon, authenticated;
+revoke all on function private.save_qr_token(uuid, text) from public, anon, authenticated;
+revoke all on function private.read_qr_token(uuid) from public, anon, authenticated;
+revoke all on function private.issue_zone_qr(uuid, uuid, boolean) from public, anon, authenticated;
+
+-- Update admin_approve_submission so generated QR tokens are persisted in the vault
+create or replace function public.admin_approve_submission(
+  p_id uuid, p_name text, p_area text, p_latitude numeric, p_longitude numeric,
+  p_capacity_2w integer, p_capacity_4w integer,
+  p_allowed_from time, p_allowed_to time, p_restrictions text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_sub     public.zone_submissions%rowtype;
+  v_name    text;
+  v_zone_id uuid;
+  v_token   text;
+begin
+  perform private.require_user();
+  if not private.is_admin() then
+    return private.deny('admin_approve_submission');
+  end if;
+
+  select * into v_sub from public.zone_submissions where id = p_id for update;
+  if not found then
+    perform private.fail('not_found', 'id');
+  end if;
+  if v_sub.status not in ('pending', 'under_review', 'needs_info') then
+    perform private.fail('invalid_state');
+  end if;
+
+  v_name := private.require_text(p_name, 'name', 3, 120);
+  perform private.check_location(p_area, p_latitude, p_longitude);
+  perform private.check_capacity(p_capacity_2w, p_capacity_4w);
+  if (p_allowed_from is null) <> (p_allowed_to is null) then
+    perform private.fail('invalid_input', 'allowed_to');
+  end if;
+  if p_allowed_from is not null and p_allowed_from = p_allowed_to then
+    perform private.fail('invalid_input', 'allowed_to');
+  end if;
+  if private.is_duplicate_location(v_name, p_area, p_latitude, p_longitude, p_id, null, true) then
+    perform private.fail('duplicate', 'name');
+  end if;
+
+  perform set_config('app.privileged_zone_change', 'on', true);
+  insert into public.parking_zones (
+    name, area, latitude, longitude, capacity_2w, capacity_4w, allowed_from, allowed_to,
+    restrictions, road_notes, photo_url, verification_status, verified_by, verified_at,
+    is_active, submission_id, is_demo)
+  values (
+    v_name, p_area, round(p_latitude, 6), round(p_longitude, 6), p_capacity_2w, p_capacity_4w,
+    p_allowed_from, p_allowed_to,
+    private.optional_text(p_restrictions, 'restrictions', 500), v_sub.road_notes,
+    v_sub.photo_paths[1], 'approved', auth.uid(), now(), true, v_sub.id, v_sub.is_demo)
+  returning id into v_zone_id;
+
+  update public.zone_submissions
+  set status = 'approved', reviewed_by = auth.uid(), reviewed_at = now(), approved_zone_id = v_zone_id
+  where id = p_id;
+
+  v_token := private.issue_zone_qr(v_zone_id, auth.uid(), true);
+
+  perform private.audit('submission.approved', 'zone_submission', p_id::text,
+    jsonb_build_object('zone_id', v_zone_id, 'allowed_from', p_allowed_from, 'allowed_to', p_allowed_to,
+                       'capacity_2w', p_capacity_2w, 'capacity_4w', p_capacity_4w));
+  perform private.audit('qr.generated', 'parking_zone', v_zone_id::text, '{}'::jsonb);
+  perform private.notify(v_sub.contributor_id, 'submission_status',
+    jsonb_build_object('lane', v_name, 'status', 'approved'), '/lane/' || v_zone_id::text);
+
+  return jsonb_build_object('zone_id', v_zone_id, 'qr_token', v_token);
+end;
+$$;
+
+-- Ensure approving a zone via admin_update_zone also guarantees an active QR exists
+create or replace function public.admin_update_zone(
+  p_zone_id uuid, p_name text, p_area text, p_latitude numeric, p_longitude numeric,
+  p_capacity_2w integer, p_capacity_4w integer, p_allowed_from time, p_allowed_to time,
+  p_restrictions text, p_road_notes text, p_is_active boolean, p_verification_status text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_old    public.parking_zones%rowtype;
+  v_name   text;
+  v_status public.verification_status;
+  v_active boolean;
+begin
+  perform private.require_user();
+  if not private.is_admin() then
+    return private.deny('admin_update_zone');
+  end if;
+
+  select * into v_old from public.parking_zones where id = p_zone_id for update;
+  if not found then
+    perform private.fail('not_found', 'id');
+  end if;
+
+  v_name := private.require_text(p_name, 'name', 3, 120);
+  perform private.check_location(p_area, p_latitude, p_longitude);
+  perform private.check_capacity(p_capacity_2w, p_capacity_4w);
+  if (p_allowed_from is null) <> (p_allowed_to is null)
+     or (p_allowed_from is not null and p_allowed_from = p_allowed_to) then
+    perform private.fail('invalid_input', 'allowed_to');
+  end if;
+  if p_verification_status is null or p_verification_status not in ('pending', 'under_review', 'approved', 'rejected') then
+    perform private.fail('invalid_input', 'verification_status');
+  end if;
+  v_status := p_verification_status::public.verification_status;
+  v_active := coalesce(p_is_active, false) and v_status = 'approved';
+  if private.is_duplicate_location(v_name, p_area, p_latitude, p_longitude, null, p_zone_id, true) then
+    perform private.fail('duplicate', 'name');
+  end if;
+
+  perform set_config('app.privileged_zone_change', 'on', true);
+  update public.parking_zones set
+    name = v_name,
+    area = p_area,
+    latitude = round(p_latitude, 6),
+    longitude = round(p_longitude, 6),
+    capacity_2w = p_capacity_2w,
+    capacity_4w = p_capacity_4w,
+    allowed_from = p_allowed_from,
+    allowed_to = p_allowed_to,
+    restrictions = private.optional_text(p_restrictions, 'restrictions', 500),
+    road_notes = private.optional_text(p_road_notes, 'road_notes', 500),
+    verification_status = v_status,
+    verified_by = case when v_status = 'approved' and v_old.verification_status <> 'approved' then auth.uid() else verified_by end,
+    verified_at = case when v_status = 'approved' then coalesce(case when v_old.verification_status = 'approved' then verified_at end, now()) else null end,
+    is_active = v_active
+  where id = p_zone_id;
+
+  if v_status = 'approved' and not exists (
+    select 1 from public.zone_qr_codes q where q.zone_id = p_zone_id and q.is_active
+  ) then
+    perform private.issue_zone_qr(p_zone_id, auth.uid(), false);
+    perform private.audit('qr.generated', 'parking_zone', p_zone_id::text, '{}'::jsonb);
+  end if;
+
+  perform private.audit('zone.updated', 'parking_zone', p_zone_id::text, jsonb_build_object(
+    'before', jsonb_build_object('name', v_old.name, 'capacity_2w', v_old.capacity_2w, 'capacity_4w', v_old.capacity_4w,
+                                 'allowed_from', v_old.allowed_from, 'allowed_to', v_old.allowed_to,
+                                 'is_active', v_old.is_active, 'verification_status', v_old.verification_status),
+    'after', jsonb_build_object('name', v_name, 'capacity_2w', p_capacity_2w, 'capacity_4w', p_capacity_4w,
+                                'allowed_from', p_allowed_from, 'allowed_to', p_allowed_to,
+                                'is_active', v_active, 'verification_status', v_status)));
+  if v_old.is_active and not v_active then
+    perform private.audit('zone.deactivated', 'parking_zone', p_zone_id::text, '{}'::jsonb);
+  end if;
+  return jsonb_build_object('ok', true, 'is_active', v_active);
+end;
+$$;
+
+create or replace function public.admin_generate_qr(p_zone_ids uuid[])
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_zone_id uuid;
+  v_token   text;
+  v_out     jsonb := '[]'::jsonb;
+begin
+  perform private.require_user();
+  if not private.is_admin() then
+    return private.deny('admin_generate_qr');
+  end if;
+  if p_zone_ids is null or cardinality(p_zone_ids) < 1 or cardinality(p_zone_ids) > 100 then
+    perform private.fail('invalid_input', 'zone_ids');
+  end if;
+
+  foreach v_zone_id in array (select array_agg(distinct x) from unnest(p_zone_ids) as x) loop
+    if not exists (select 1 from public.parking_zones z where z.id = v_zone_id and z.verification_status = 'approved') then
+      perform private.fail('not_found', 'zone_ids');
+    end if;
+    v_token := private.issue_zone_qr(v_zone_id, auth.uid(), true);
+    perform private.audit('qr.regenerated', 'parking_zone', v_zone_id::text, '{}'::jsonb);
+    v_out := v_out || jsonb_build_array(jsonb_build_object('zone_id', v_zone_id, 'token', v_token));
+  end loop;
+  return jsonb_build_object('codes', v_out);
+end;
+$$;
+
+create or replace function public.admin_revoke_qr(p_zone_id uuid, p_reason text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_reason text;
+begin
+  perform private.require_user();
+  if not private.is_admin() then
+    return private.deny('admin_revoke_qr');
+  end if;
+  v_reason := private.require_text(p_reason, 'reason', 5, 300);
+  delete from private.qr_token_vault
+  where qr_id in (select id from public.zone_qr_codes where zone_id = p_zone_id and is_active);
+
+  update public.zone_qr_codes
+  set is_active = false, revoked_at = now(), revoked_by = auth.uid()
+  where zone_id = p_zone_id and is_active;
+  if not found then
+    perform private.fail('not_found', 'zone_id');
+  end if;
+  perform private.audit('qr.revoked', 'parking_zone', p_zone_id::text, jsonb_build_object('reason', v_reason));
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+-- Backfill existing approved lanes that have no active recoverable QR token
+do $$
+declare
+  v_zone record;
+begin
+  for v_zone in
+    select z.id, z.verified_by
+    from public.parking_zones z
+    where z.verification_status = 'approved'
+      and not exists (
+        select 1
+        from public.zone_qr_codes q
+        join private.qr_token_vault v on v.qr_id = q.id
+        where q.zone_id = z.id and q.is_active
+      )
+  loop
+    perform private.issue_zone_qr(v_zone.id, v_zone.verified_by, true);
+    perform private.audit('qr.generated', 'parking_zone', v_zone.id::text, jsonb_build_object('source', 'backfill'));
+  end loop;
+end $$;
+
+-- Contributor QR Sticker overview & regeneration (for own approved submissions only)
+create or replace function public.contributor_qr_overview()
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
   v_uid  uuid := auth.uid();
   v_role public.app_role;
+  v_zone record;
 begin
   perform private.require_user();
   v_role := private.caller_role();
   if v_role not in ('contributor', 'partner', 'admin') then
     return private.deny('contributor_qr_overview');
   end if;
+
+  -- Self-heal any owned approved lane missing a recoverable active QR
+  -- (unless an admin explicitly revoked its QR code).
+  for v_zone in
+    select z.id, z.verified_by
+    from public.parking_zones z
+    where z.verification_status = 'approved'
+      and exists (
+        select 1
+        from public.zone_submissions s
+        where (s.id = z.submission_id or s.approved_zone_id = z.id)
+          and s.contributor_id = v_uid
+      )
+      and not exists (
+        select 1
+        from public.zone_qr_codes q
+        join private.qr_token_vault v on v.qr_id = q.id
+        where q.zone_id = z.id and q.is_active
+      )
+      and not exists (
+        select 1
+        from public.zone_qr_codes q
+        where q.zone_id = z.id
+          and not q.is_active
+          and q.revoked_at is not null
+          and not exists (
+            select 1 from public.zone_qr_codes q2 where q2.zone_id = z.id and q2.is_active
+          )
+      )
+  loop
+    perform private.issue_zone_qr(v_zone.id, coalesce(v_zone.verified_by, v_uid), true);
+    perform private.audit('qr.generated', 'parking_zone', v_zone.id::text, jsonb_build_object('source', 'auto_heal'));
+  end loop;
 
   return jsonb_build_object('zones', coalesce((
     select jsonb_agg(jsonb_build_object(
@@ -837,13 +1238,18 @@ begin
       'area', z.area,
       'is_active', z.is_active,
       'qr_active', q.id is not null,
-      'qr_created_at', q.created_at
+      'qr_created_at', q.created_at,
+      'qr_token', case when q.id is not null then private.read_qr_token(q.id) else null end
     ) order by z.area, z.name)
     from public.parking_zones z
-    join public.zone_submissions s on s.id = z.submission_id
     left join public.zone_qr_codes q on q.zone_id = z.id and q.is_active
     where z.verification_status = 'approved'
-      and s.contributor_id = v_uid
+      and exists (
+        select 1
+        from public.zone_submissions s
+        where (s.id = z.submission_id or s.approved_zone_id = z.id)
+          and s.contributor_id = v_uid
+      )
   ), '[]'::jsonb));
 end;
 $$;
@@ -868,7 +1274,7 @@ begin
   if not exists (
     select 1
     from public.parking_zones z
-    join public.zone_submissions s on s.id = z.submission_id
+    join public.zone_submissions s on (s.id = z.submission_id or s.approved_zone_id = z.id)
     where z.id = p_zone_id
       and z.verification_status = 'approved'
       and s.contributor_id = v_uid
@@ -876,13 +1282,7 @@ begin
     return private.deny('contributor_generate_qr');
   end if;
 
-  update public.zone_qr_codes
-  set is_active = false, revoked_at = now(), revoked_by = v_uid
-  where zone_id = p_zone_id and is_active;
-
-  v_token := private.new_qr_token();
-  insert into public.zone_qr_codes (zone_id, token_hash, created_by)
-  values (p_zone_id, private.hash_qr_token(v_token), v_uid);
+  v_token := private.issue_zone_qr(p_zone_id, v_uid, true);
 
   perform private.audit('qr.regenerated', 'parking_zone', p_zone_id::text, jsonb_build_object('by', 'contributor'));
   return jsonb_build_object('zone_id', p_zone_id, 'token', v_token);

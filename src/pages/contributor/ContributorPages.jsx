@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Award, CheckCircle2, ClipboardList, Clock, PlusCircle, Search as SearchIcon, Trash2, MapPin, QrCode, Printer, Eye, Radio, WifiOff } from 'lucide-react';
+import { Award, CheckCircle2, ClipboardList, Clock, Download, PlusCircle, RefreshCw, Search as SearchIcon, Trash2, MapPin, QrCode, Printer, Eye, Radio, WifiOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -8,7 +8,7 @@ import { useAsync } from '../../hooks/useAsync';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { fetchContributorQrZones, fetchMySubmissions, fetchSubmission, generateContributorQr, withdrawSubmission } from '../../services/contributorService';
 import { Badge, Button, Card, DemoBadge, EmptyState, ErrorState, Modal, PageHeader, SkeletonList, StatCard, StatusBadge } from '../../components/common/ui';
-import QrSticker from '../../components/parking/QrSticker';
+import QrSticker, { generateQrDataUrl, qrFileName } from '../../components/parking/QrSticker';
 import ParkingSubmissionForm from '../../components/forms/ParkingSubmissionForm';
 import { formatDateTime } from '../../utils/format';
 import { isSubmissionEditableByContributor } from '../../utils/transitions';
@@ -28,13 +28,16 @@ export function ContributorDashboardPage() {
   const online = useOnlineStatus();
   const toast = useToast();
   const { data, loading, error, reload } = useAsync(() => fetchMySubmissions(user.id), [user.id]);
-  const { data: qrZones, reload: reloadQr } = useAsync(
-    () => (configured ? fetchContributorQrZones().catch(() => []) : Promise.resolve([])),
-    [configured, user.id],
-  );
+  const {
+    data: qrZones,
+    loading: qrLoading,
+    error: qrError,
+    reload: reloadQr,
+  } = useAsync(() => (configured ? fetchContributorQrZones() : Promise.resolve([])), [configured, user.id]);
   const [qrBusyId, setQrBusyId] = useState(null);
-  const [generatedQr, setGeneratedQr] = useState(null); // { zone_id, token, name, area }
+  const [activeQr, setActiveQr] = useState(null); // { zone_id, token, name, area }
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [printingQr, setPrintingQr] = useState(null); // { zone_id, token, name, area, src }
   const [statusFilter, setStatusFilter] = useState('all');
   const [query, setQuery] = useState('');
 
@@ -57,11 +60,51 @@ export function ContributorDashboardPage() {
     });
   }, [list, statusFilter, query]);
 
-  const handleGenerateQr = async (z) => {
+  const resolveZoneToken = (z) => z.qr_token || (activeQr?.zone_id === z.zone_id ? activeQr.token : null);
+
+  const handleViewQr = (z) => {
+    const token = resolveZoneToken(z);
+    if (!token) return;
+    setActiveQr({ zone_id: z.zone_id, token, name: z.name, area: z.area });
+    setPreviewOpen(true);
+  };
+
+  const handleDownloadQr = async (z) => {
+    const token = z.token || resolveZoneToken(z);
+    if (!token) return;
+    try {
+      const dataUrl = await generateQrDataUrl(token, { size: 'large' });
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = qrFileName(z.name);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } catch (err) {
+      toast.error(errorMessageKey(err));
+    }
+  };
+
+  const handlePrintQr = async (z) => {
+    const token = z.token || resolveZoneToken(z);
+    if (!token) return;
+    try {
+      const src = await generateQrDataUrl(token, { size: 'medium' });
+      setPrintingQr({ zone_id: z.zone_id, token, name: z.name, area: z.area, src });
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => window.print());
+      });
+    } catch (err) {
+      toast.error(errorMessageKey(err));
+    }
+  };
+
+  const handleGenerateQr = async (z, confirmRegenerate = false) => {
+    if (confirmRegenerate && !window.confirm(t('qr.regenerateConfirm'))) return;
     setQrBusyId(z.zone_id);
     try {
       const res = await generateContributorQr(z.zone_id);
-      setGeneratedQr({ zone_id: z.zone_id, token: res.token, name: z.name, area: z.area });
+      setActiveQr({ zone_id: z.zone_id, token: res.token, name: z.name, area: z.area });
       setPreviewOpen(true);
       toast.success('qr.generated');
       reloadQr();
@@ -73,7 +116,8 @@ export function ContributorDashboardPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-5 px-4 py-5 sm:px-6">
+    <>
+      <div className="no-print mx-auto max-w-[1440px] space-y-5 px-4 py-5 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -194,12 +238,15 @@ export function ContributorDashboardPage() {
             <p className="text-xs text-ink-muted">{t('qr.contributorSubtitle')}</p>
           </div>
         </div>
-        {(qrZones || []).length === 0 ? (
+        {qrLoading && !qrZones ? <SkeletonList rows={1} /> : null}
+        {qrError ? <ErrorState error={qrError} onRetry={reloadQr} /> : null}
+        {!qrLoading && !qrError && (qrZones || []).length === 0 ? (
           <Card className="p-4 text-sm text-ink-muted">{t('qr.contributorEmpty')}</Card>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
             {(qrZones || []).map((z) => {
-              const hasToken = generatedQr?.zone_id === z.zone_id;
+              const token = resolveZoneToken(z);
+              const hasToken = Boolean(z.qr_active && token);
               return (
                 <Card key={z.zone_id} className="flex flex-col justify-between gap-3 p-4">
                   <div className="flex items-start justify-between gap-2">
@@ -207,20 +254,44 @@ export function ContributorDashboardPage() {
                       <Link to={`/lane/${z.zone_id}`} className="block truncate font-semibold text-brand-deep hover:underline">
                         {z.name}
                       </Link>
-                      <p className="text-xs text-ink-muted">{t(`areas.${z.area}`)}</p>
+                      <p className="text-xs text-ink-muted">
+                        {t(`areas.${z.area}`)}
+                        {z.qr_created_at ? ` · ${formatDateTime(z.qr_created_at, i18n.language)}` : ''}
+                      </p>
                     </div>
-                    <Badge tone={z.qr_active ? 'ok' : 'neutral'}>{z.qr_active ? t('qr.active') : t('qr.none')}</Badge>
+                    <Badge tone={hasToken ? 'ok' : 'neutral'}>{hasToken ? t('qr.active') : t('qr.none')}</Badge>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button size="sm" icon={QrCode} loading={qrBusyId === z.zone_id} onClick={() => handleGenerateQr(z)}>
-                      {t('qr.generate')}
-                    </Button>
-                    {hasToken ? (
-                      <Button size="sm" variant="outline" icon={Eye} onClick={() => setPreviewOpen(true)}>
-                        {t('qr.preview')}
-                      </Button>
-                    ) : null}
-                  </div>
+
+                  {hasToken ? (
+                    <>
+                      <div className="flex justify-center rounded-xl border border-[#E5E9E7] bg-[#F7FAF9] p-3">
+                        <QrSticker token={token} name={z.name} area={z.area} size="small" />
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Button size="sm" icon={Eye} onClick={() => handleViewQr(z)}>
+                          {t('qr.view')}
+                        </Button>
+                        <Button size="sm" variant="outline" icon={Download} onClick={() => handleDownloadQr(z)}>
+                          {t('qr.downloadPng')}
+                        </Button>
+                        <Button size="sm" variant="outline" icon={Printer} onClick={() => handlePrintQr(z)}>
+                          {t('qr.printSticker')}
+                        </Button>
+                        <Button size="sm" variant="ghost" icon={RefreshCw} loading={qrBusyId === z.zone_id} onClick={() => handleGenerateQr(z, true)}>
+                          {t('qr.regenerate')}
+                        </Button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-xs text-ink-muted">{t('qr.revokedNote')}</p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button size="sm" icon={QrCode} loading={qrBusyId === z.zone_id} onClick={() => handleGenerateQr(z, false)}>
+                          {t('qr.generate')}
+                        </Button>
+                      </div>
+                    </>
+                  )}
                 </Card>
               );
             })}
@@ -228,20 +299,32 @@ export function ContributorDashboardPage() {
         )}
       </section>
 
-      <Modal open={previewOpen && Boolean(generatedQr)} onClose={() => setPreviewOpen(false)} title={generatedQr?.name || t('qr.contributorTitle')} size="sm">
-        {generatedQr ? (
+      <Modal open={previewOpen && Boolean(activeQr)} onClose={() => setPreviewOpen(false)} title={activeQr?.name || t('qr.contributorTitle')} size="sm">
+        {activeQr ? (
           <div className="flex flex-col items-center gap-3">
-            <p className="text-center text-xs text-warn">{t('qr.onceWarning')}</p>
-            <div className="print-area flex justify-center">
-              <QrSticker token={generatedQr.token} name={generatedQr.name} area={generatedQr.area} download />
+            <div className="flex justify-center">
+              <QrSticker token={activeQr.token} name={activeQr.name} area={activeQr.area} download />
             </div>
-            <Button variant="outline" icon={Printer} className="no-print w-full" onClick={() => window.print()}>
+            <Button variant="outline" icon={Printer} className="w-full" onClick={() => handlePrintQr(activeQr)}>
               {t('qr.printSticker')}
             </Button>
           </div>
         ) : null}
       </Modal>
     </div>
+
+      <div className="print-area print-single hidden print:flex">
+        {printingQr ? (
+          <QrSticker
+            token={printingQr.token}
+            name={printingQr.name}
+            area={printingQr.area}
+            size="medium"
+            preloadedSrc={printingQr.src}
+          />
+        ) : null}
+      </div>
+    </>
   );
 }
 
