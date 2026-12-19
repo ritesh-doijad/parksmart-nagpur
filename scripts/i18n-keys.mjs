@@ -18,7 +18,7 @@ function walk(dir, out = []) {
 export const NAMESPACES = [
   'common', 'nav', 'auth', 'map', 'zone', 'legal', 'trust', 'avail', 'rec', 'report', 'session', 'fav', 'complaint',
   'contrib', 'submission', 'partner', 'claim', 'admin', 'qr', 'scan', 'history', 'driver', 'profile', 'privacy', 'notif',
-  'errors', 'validation', 'roles', 'areas', 'vehicle', 'demo', 'welcome', 'lane', 'footer', 'status', 'photo', 'location',
+  'errors', 'validation', 'roles', 'areas', 'vehicle', 'demo', 'welcome', 'lane', 'footer', 'status', 'photo', 'location', 'voice',
 ];
 
 const KEY_RE = new RegExp(`['"\`]((?:${NAMESPACES.join('|')})\\.[A-Za-z0-9_.]+)['"\`]`, 'g');

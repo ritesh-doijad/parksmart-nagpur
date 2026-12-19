@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import LanguageSelector from '../common/LanguageSelector';
 import { ConfigBanner, OfflineBanner } from '../common/Banners';
+import VoiceAssistant from '../voice/VoiceAssistant';
 import { bottomNavFor, headerNavFor } from './navigation';
 import { cn } from '../../utils/format';
 import { fetchNotifications, subscribeToNotifications } from '../../services/authService';
@@ -177,6 +178,7 @@ export default function AppShell() {
           ))}
         </ul>
       </nav>
+      <VoiceAssistant />
     </div>
   );
 }
